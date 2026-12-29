@@ -55,9 +55,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android, path: "*.[ap][pan][kbg]" }
+  windows:
+    name: Windows program
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: npm install && npm run build && sh windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist }
+  windows-test:
+    name: Windows program on a real Windows computer
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: dist }
+      - shell: powershell
+        run: .\test\windows.ps1
   release:
     name: Release
-    needs: [firebase, android]
+    needs: [firebase, android, windows-test]
     runs-on: ubuntu-latest
     steps:
       - name: The private signing key is in place
@@ -65,8 +87,10 @@ jobs:
         env: { SIGN_KEY: '${{ secrets.SIGN_KEY }}' }
       - uses: actions/download-artifact@v4
         with: { name: android }
+      - uses: actions/download-artifact@v4
+        with: { name: windows }
       - uses: softprops/action-gh-release@v2
-        with: { tag_name: 'build-${{ github.run_number }}', name: 'Uchumika Salama build ${{ github.run_number }}', files: UchumikaSalama.apk, make_latest: true }
+        with: { tag_name: 'build-${{ github.run_number }}', name: 'Uchumika Salama build ${{ github.run_number }}', files: "UchumikaSalama.apk\nUchumika-Salama-Setup.exe\nUchumika-Salama-Portable.exe", make_latest: true }
   web:
     name: Web version (iPhone and computers)
     needs: [test, firebase]

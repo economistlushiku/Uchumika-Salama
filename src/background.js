@@ -1,7 +1,8 @@
 // The part that keeps working when the app is closed. Android opens it in a hidden page from SalamaService.
 import { S, start, roles, openRole, empty, putGps } from './cloud.js';
 import { feed, rings, pref, ymd, running, locked } from './core.js';
-const native = window.SalamaBg; let open = {}, day = ymd(), t = 0;
+const desk = !window.SalamaBg && !EMULATOR && location.hostname === 'localhost'; // the hidden window of the Windows program
+const native = window.SalamaBg || (desk && { idle() {}, notify(title, body, ring, sticky) { if (sticky || Date.now() - pref.get('front', 0) > 12000) fetch('/api/notify', { method: 'POST', body: JSON.stringify({ title, body, ring }) }).catch(() => {}); } }); let open = {}, day = ymd(), t = 0;
 function tellAll() {
   const seen = pref.get('told', []); let add = [];
   for (const { c, D } of Object.values(open)) for (const n of feed(c, D, S.pid)) {
@@ -28,4 +29,10 @@ window.salamaGps = (lat, lng, speed, acc) => {
   if (now - (last?.at || 0) < 18000 || (far < 30 && now - last.at < 90000)) return;
   last = { lat, lng, at: now }; putGps(g.sid, g.bus, { lat, lng, at: now, v: Math.round((speed || 0) * 3.6) }).catch(e => console.warn('gps', e?.code));
 };
-if (native) start(() => { sync(); later(); });
+const go = () => start(() => { sync(); later(); });
+if (!desk) { if (native) go(); }
+else navigator.locks.request('salama-background', { ifAvailable: true }, l => { // one hidden window only; it closes itself when the program quits
+  if (!l) return window.close(); go(); let lost = 0;
+  const beat = () => fetch('/api/status?bg=1').then(r => r.json()).then(j => { lost = 0; if (!j.bg) window.close(); else if (j.version !== VERSION) location.reload(); }).catch(() => { if (++lost > 2) window.close(); });
+  beat(); setInterval(beat, 5000); return new Promise(() => {});
+});

@@ -3,9 +3,14 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { L, pref } from './core.js';
 import { putGps } from './cloud.js';
 export const native = Capacitor.isNativePlatform();
+// The Windows program serves the app from this computer and has its own tray icon, pop-ups and closed-window part.
+export const desktop = !native && !EMULATOR && location.hostname === 'localhost';
+const post = (p, d) => fetch('/api/' + p, { method: 'POST', body: JSON.stringify(d) }).catch(() => {});
+if (desktop) { const beat = () => pref.set('front', document.hasFocus() ? Date.now() : 0); for (const e of ['focus', 'blur', 'pagehide']) addEventListener(e, () => setTimeout(beat)); setInterval(beat, 5000); beat(); }
 const dev = registerPlugin('SalamaDevice'); let watch = null, note = '';
 export const gpsNote = () => note;
 export async function background(on, again) {
+  if (desktop) { await post('bg', { on: !!on }); return; }
   if (!native) { if (on && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); return; }
   try { if (on) await dev.askNotify(); await dev.background({ on: !!on, title: L('Uchumika Salama is on', 'Uchumika Salama inafanya kazi'), text: L('You will be told about your children and your school.', 'Utajulishwa kuhusu watoto wako na shule yako.') }); } catch (e) { console.warn('background', e); }
 }
@@ -18,4 +23,4 @@ export async function trip(on, name) {
 }
 export const battery = () => dev.battery().catch(() => {});
 export async function shareText(text) { if (native) { await dev.share({ text }); return 'shared'; } if (navigator.share) { try { await navigator.share({ text }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'shared'; } } await navigator.clipboard.writeText(text); return 'copied'; }
-export function show(title, body) { try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification(title, { body, icon: 'icons/icon-192.png' }); } catch {} }
+export function show(title, body) { if (desktop) return; try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification(title, { body, icon: 'icons/icon-192.png' }); } catch {} }

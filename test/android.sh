@@ -22,4 +22,5 @@ T=$(adb shell dumpsys activity activities | grep -oE "Task\{[^}]*$P[^}]*\}|Task\
 adb shell am stack remove "$T" 2>&1 | head -2; adb shell cmd activity task remove "$T" 2>&1 | head -2; sleep 6
 ok "service still runs after the app is removed" "adb shell dumpsys activity services $P | grep -q 'isForeground=true'"
 ok "no crash" "! adb logcat -d | grep -A12 'FATAL EXCEPTION' | grep $P"
+adb logcat -d | grep -E "Killing [0-9]+:$P|has died|Force stopping|FATAL|Fatal signal|AndroidRuntime|lowmemory|libc *: |DEBUG  *: " | grep -vE 'app_process|VM exiting|com.android.internal.os' | tail -30
 exit $bad

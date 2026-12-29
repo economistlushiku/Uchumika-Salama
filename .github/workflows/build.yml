@@ -33,3 +33,11 @@ jobs:
       with:
         name: screenshots
         path: shots
+    - if: always()
+      run: |
+        pip install pillow; python3 -c "
+        import base64,io
+        from PIL import Image
+        for n in ['choose','home','busmap','day2','teacher']:
+            i=Image.open('shots/'+n+'.png').convert('RGB'); i.thumbnail((420,1100)); b=io.BytesIO(); i.save(b,'JPEG',quality=70); print('SHOT',n,base64.b64encode(b.getvalue()).decode())
+        "

@@ -18,7 +18,7 @@ try:
         def wait(g, s, name, sel='#view'):
             try: g.wait_for_function('([q,s])=>document.querySelector(q)?.innerText.includes(s)', arg=[sel, s], timeout=20000); ok(name, True)
             except Exception: ok(name, False); print('   saw:', g.inner_text(sel)[:500].replace('\n', ' | ')); g.screenshot(path=f'shots/fail-{fails}.png')
-        def go(g): g.click('#go'); g.wait_for_function("!document.querySelector('#go') || document.querySelector('#err')?.innerText", timeout=20000)
+        def go(g): g.click('#go'); g.wait_for_function("!document.querySelector('#sheet').open || !document.querySelector('#go') || document.querySelector('#err')?.innerText", timeout=20000)
         def codes(g): g.wait_for_selector('.code'); r = g.locator('.code').all_inner_texts(); g.locator('#sheet [data-a=close]').click(); return r
         def signin(g, i, pw): g.fill('#li', i); g.fill('#lp', pw); g.click('#login button.p')
         def join(n, i, code, pw, **k): c, g = person(n, **k); signin(g, i, code); g.wait_for_selector('#setform'); g.fill('#p1', pw); g.fill('#p2', pw); g.click('#setform button.p'); g.wait_for_selector('#nav button'); return c, g

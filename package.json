@@ -1,0 +1,23 @@
+{
+  "name": "uchumika-salama",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Uchumika Salama: school transport and attendance safety",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-salama \"node test/rules.mjs\""
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "firebase": "13.5.1",
+    "maplibre-gl": "^5.0.0",
+    "@fontsource/overpass": "^5.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "9.2.0",
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,188 @@
+rules_version = '2';
+// Uchumika Salama - Firestore security rules. The server enforces these, whatever a phone tries to do.
+// People are known by a hidden person id (pid). logins/{uid} says which person a sign-in belongs to.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function db() { return /databases/$(database)/documents; }
+    function me() { return get(/databases/$(database)/documents/logins/$(request.auth.uid)).data.pid; }
+    function nd() { return request.resource.data; }
+    function od() { return resource.data; }
+    function now() { return request.time.toMillis(); }
+    // The one main administrator. The email must be verified, so nobody else can claim it.
+    function admin() { return request.auth != null && request.auth.token.email == 'economistlushiku@gmail.com' && request.auth.token.email_verified == true; }
+    function known() { return request.auth != null && exists(/databases/$(database)/documents/logins/$(request.auth.uid)); }
+
+    function sch(s) { return get(/databases/$(database)/documents/schools/$(s)).data; }
+    function accPath(s) { return /databases/$(database)/documents/schools/$(s)/access/$(me()); }
+    function acc(s) { return get(accPath(s)).data; }
+    function linked(s) { return known() && exists(accPath(s)); }
+    function open(s) { return sch(s).gone == false && (sch(s).stopAt == 0 || now() < sch(s).stopAt) && (sch(s).untilAt == 0 || now() < sch(s).untilAt); }
+    function member(s) { return linked(s) && open(s); }
+    function perm(s, p) { return member(s) && p in acc(s).perms; }
+    function office(s) { return member(s) && acc(s).perms.hasAny(['manage', 'register', 'alerts', 'trips', 'notify']); }
+    function mgr(s) { return perm(s, 'manage') && sch(s).ft.control == true; }
+    function teaches(s, c) { return member(s) && c in acc(s).cls; }
+    function rides(s, b) { return member(s) && b in acc(s).bus; }
+    function parentIn(s, list) { return member(s) && acc(s).par == true && me() in list; }
+    function sees(s, k) { return sch(s).ft[k] == true && acc(s).live == true; }
+
+    // Assistants of the main administrator. can = any of head, class, bus.
+    function aPath() { return /databases/$(database)/documents/assist/$(me()); }
+    function working() { return known() && exists(aPath()) && get(aPath()).data.active == true && (get(aPath()).data.untilAt == 0 || now() < get(aPath()).data.untilAt); }
+    function asst(s, kinds) { return working() && (get(aPath()).data.schools.size() == 0 || s in get(aPath()).data.schools) && get(aPath()).data.can.hasAny(kinds) && sch(s).gone == false; }
+    function anyAsst(s) { return asst(s, ['head', 'class', 'bus']); }
+    function enrol(s) { return mgr(s) || (member(s) && sch(s).ft.control == true && acc(s).cls.size() > 0) || anyAsst(s); }
+
+    // ---------- accounts ----------
+    function person(p) { return get(/databases/$(database)/documents/people/$(p)).data; }
+    function isNew(p) { return !exists(/databases/$(database)/documents/people/$(p)); }
+    // A school may reset only people it registered itself and who belong to no other school.
+    function canReset(p) { return person(p).multi == false && person(p).home != '' && mgr(person(p).home); }
+    function resetting(p) { return !isNew(p) && canReset(p); }
+
+    match /phones/{tel} {
+      allow get: if true; // needed before sign-in: a counter and a hidden id, one number at a time
+      allow create: if admin() || (enrol(nd().via) && isNew(nd().pid));
+      allow update: if admin() || (nd().pid == od().pid && resetting(od().pid));
+      allow delete: if admin();
+    }
+    match /logins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if admin() || (isNew(nd().pid) && enrol(nd().via)) || resetting(nd().pid);
+      allow delete: if admin() || resetting(od().pid);
+    }
+    match /people/{p} {
+      allow get: if admin() || (known() && me() == p) || (known() && od().home != '' && mgr(od().home));
+      allow create: if admin() || (enrol(nd().home) && nd().multi == false);
+      allow update: if admin()
+        || (known() && me() == p && nd().diff(od()).affectedKeys().hasOnly(['temp']))
+        || (resetting(p) && nd().diff(od()).affectedKeys().hasOnly(['temp', 'uid']))
+        || (nd().diff(od()).affectedKeys().hasOnly(['multi', 'via']) && nd().multi == true && enrol(nd().via));
+      allow delete: if admin();
+      match /schools/{s} {
+        allow read: if admin() || (known() && me() == p);
+        allow create, update: if admin() || enrol(s);
+        allow delete: if admin() || mgr(s);
+      }
+    }
+    match /assist/{p} {
+      allow read: if admin() || (known() && me() == p);
+      allow write: if admin();
+    }
+    // What the administrator and the assistants did. Nobody can change it afterwards.
+    match /log/{id} {
+      allow read: if admin();
+      allow create: if admin() || (nd().by == me() && anyAsst(nd().sid));
+    }
+
+    match /schools/{s} {
+      allow get: if admin() || linked(s) || anyAsst(s);
+      allow list: if admin() || (working() && get(aPath()).data.schools.size() == 0);
+      allow write: if admin();
+
+      match /access/{p} {
+        allow read: if admin() || (known() && me() == p) || office(s) || enrol(s);
+        allow create: if admin()
+          || (mgr(s) && nd().live == true)
+          || (asst(s, ['head']) && nd().live == true && !('manage' in nd().perms))
+          || (enrol(s) && nd().live == true && nd().par == true && nd().perms.size() == 0 && nd().cls.size() == 0 && nd().bus.size() == 0);
+        allow update: if admin()
+          || (mgr(s) && nd().live == od().live)
+          || (asst(s, ['head']) && nd().live == od().live && nd().name == od().name && nd().tel == od().tel && (nd().perms == od().perms || (od().perms.size() == 0 && !('manage' in nd().perms))))
+          || (enrol(s) && nd().par == true && nd().diff(od()).affectedKeys().hasOnly(['par']));
+        allow delete: if admin() || (mgr(s) && me() != p);
+      }
+      match /classes/{c} {
+        allow read: if admin() || member(s) || anyAsst(s);
+        allow create: if admin() || mgr(s) || (asst(s, ['head']) && nd().by == me());
+        allow update: if admin() || mgr(s) || (asst(s, ['head']) && od().by == me() && nd().by == me())
+          || (teaches(s, c) && nd().diff(od()).affectedKeys().hasOnly(['reg']));
+        allow delete: if admin() || mgr(s);
+      }
+      match /vehicles/{v} {
+        allow read: if admin() || member(s) || anyAsst(s);
+        allow create: if admin() || mgr(s) || (asst(s, ['head']) && nd().by == me());
+        allow update: if admin() || mgr(s) || (asst(s, ['head']) && od().by == me() && nd().by == me());
+        allow delete: if admin() || mgr(s);
+      }
+      // A route with its stops, the person in charge, today's plate number and the running trip.
+      match /buses/{b} {
+        allow read: if admin() || member(s) || anyAsst(s);
+        allow create: if admin() || mgr(s) || (asst(s, ['head']) && nd().by == me());
+        allow update: if admin() || mgr(s) || (asst(s, ['head']) && od().by == me() && nd().by == me())
+          || (rides(s, b) && nd().diff(od()).affectedKeys().hasOnly(['day', 'trip', 'share', 'ev']));
+        allow delete: if admin() || mgr(s);
+      }
+      // Where a bus is now. It exists only while a trip is running.
+      match /gps/{b} {
+        function trip() { return get(/databases/$(database)/documents/schools/$(s)/buses/$(b)).data.trip; }
+        allow get: if (perm(s, 'map') && sch(s).ft.staffMap == true) || rides(s, b)
+          || (member(s) && acc(s).cls.size() > 0 && sch(s).ft.staffMap == true)
+          || (member(s) && sees(s, 'parentMap') && trip() != null && me() in trip().pars);
+        allow create, update: if rides(s, b) && trip() != null && trip().go == true;
+        allow delete: if rides(s, b) || admin();
+      }
+      match /students/{k} {
+        allow read: if admin() || office(s) || anyAsst(s) || teaches(s, od().cls) || rides(s, od().bus) || parentIn(s, od().par);
+        allow create: if admin() || mgr(s) || (teaches(s, nd().cls) && sch(s).ft.control == true) || (anyAsst(s) && nd().by == me());
+        allow update: if admin() || mgr(s)
+          || (teaches(s, od().cls) && nd().cls == od().cls && sch(s).ft.control == true)
+          || (anyAsst(s) && od().by == me() && nd().by == me())
+          || (asst(s, ['bus', 'head']) && od().bus == null && nd().diff(od()).affectedKeys().hasOnly(['bus', 'stop']));
+        allow delete: if admin();
+      }
+      // Parents' phone numbers: staff in charge of the child only, never other parents.
+      match /contacts/{k} {
+        function kid() { return get(/databases/$(database)/documents/schools/$(s)/students/$(k)).data; }
+        allow read: if admin() || office(s) || teaches(s, od().cls) || rides(s, od().bus) || (anyAsst(s) && od().by == me());
+        allow create, update: if admin() || mgr(s) || (teaches(s, nd().cls) && sch(s).ft.control == true && (resource == null || od().cls == nd().cls))
+          || (anyAsst(s) && nd().by == me() && (resource == null || od().by == me()))
+          || (resource != null && asst(s, ['bus', 'head']) && nd().diff(od()).affectedKeys().hasOnly(['bus']));
+        allow delete: if admin() || mgr(s);
+      }
+
+      // One record per child per day: bus, class, way home, home.
+      match /days/{id} {
+        function kid() { return get(/databases/$(database)/documents/schools/$(s)/students/$(nd().stu)).data; }
+        function same() { return nd().stu == od().stu && nd().date == od().date && nd().cid == od().cid && nd().bus == od().bus && nd().par == od().par; }
+        function fits() { return nd().cid == kid().cls && nd().bus == kid().bus && nd().par == kid().par; }
+        function good() { return id == nd().date + '_' + nd().stu && nd().by == me() && ((resource != null && same()) || fits()); }
+        function base() { return ['date', 'mo', 'stu', 'name', 'cid', 'bus', 'par', 'by', 'ev', 'lost', 'found', 'ask']; }
+        function keys() { return resource == null ? nd().keys().toSet() : nd().diff(od()).affectedKeys(); }
+        allow read: if office(s) || admin() || teaches(s, od().cid) || rides(s, od().bus) || (parentIn(s, od().par) && sees(s, 'parentStatus'));
+        allow create, update: if good() && (
+          (teaches(s, nd().cid) && keys().hasOnly(base().concat(['in', 'inAt', 'late', 'left'])))
+          || (rides(s, nd().bus) && keys().hasOnly(base().concat(['am', 'arr', 'noam', 'pm', 'drop'])))
+          || (perm(s, 'alerts') && keys().hasOnly(base()))
+          || (parentIn(s, nd().par) && keys().hasOnly(base().concat(['home', 'pick', 'late', 'abs']))));
+        allow delete: if admin();
+      }
+      // Why a child is absent. The bus sees it only when the parent allows it.
+      match /reasons/{id} {
+        allow read: if perm(s, 'register') || perm(s, 'manage') || perm(s, 'alerts') || teaches(s, od().cid) || parentIn(s, od().par) || (od().both == true && rides(s, od().bus));
+        allow create, update: if parentIn(s, nd().par) && nd().by == me()
+          && nd().par == get(/databases/$(database)/documents/schools/$(s)/students/$(nd().stu)).data.par
+          && nd().cid == get(/databases/$(database)/documents/schools/$(s)/students/$(nd().stu)).data.cls
+          && id == nd().date + '_' + nd().stu;
+        allow delete: if admin();
+      }
+      // Missing-child alerts reach the parents whatever is switched off.
+      match /alerts/{id} {
+        function mine(d) { return perm(s, 'alerts') || teaches(s, d.cid) || rides(s, d.bus) || parentIn(s, d.par); }
+        function kid() { return get(/databases/$(database)/documents/schools/$(s)/students/$(nd().stu)).data; }
+        allow read: if admin() || office(s) || mine(od());
+        allow create: if mine(nd()) && nd().by == me() && nd().open == true && nd().par == kid().par && nd().cid == kid().cls && nd().bus == kid().bus;
+        allow update: if mine(od()) && nd().diff(od()).affectedKeys().hasOnly(['open', 'end', 'note', 'endBy', 'at', 'by', 'who', 'x']);
+        allow delete: if admin();
+      }
+      match /msgs/{m} {
+        allow read: if admin() || (member(s) && (od().from == me() || me() in od().to || ('office' in od().to && perm(s, 'alerts'))));
+        allow create: if admin() || (member(s) && nd().from == me() && nd().text.size() <= 2000 && (
+          (perm(s, 'notify') && sch(s).ft.staffMsg == true)
+          || ((acc(s).cls.size() > 0 || acc(s).bus.size() > 0) && sch(s).ft.staffMsg == true)
+          || (acc(s).par == true && sch(s).ft.parentMsg == true && nd().to.size() <= 3)));
+        allow delete: if admin();
+      }
+    }
+  }
+}

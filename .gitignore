@@ -1,0 +1,13 @@
+node_modules/
+android/
+dist/
+www/app.js
+www/background.js
+www/style.css
+www/sw.js
+www/chunk-*
+*.apk
+*.aab
+*.p12
+*.keystore
+*.log

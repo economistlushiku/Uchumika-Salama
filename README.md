@@ -1,0 +1,34 @@
+# Uchumika Salama
+
+Know where every child is, from home to school and back. Android app, plus a web version for iPhones and computers. English and Kiswahili.
+
+Main administrator › registers schools and assistants. School leaders › classes, buses, routes, staff. Class teachers › students and the register. Matron, patron or driver › the bus. Parents › their own children.
+
+## Part A: Firebase (about 10 minutes, free plan)
+
+1. <https://console.firebase.google.com> › your Uchumika Salama project (use a project of its own, not one from another app).
+2. **Authentication › Sign-in method › Email/Password**: switch on, save.
+3. **Firestore Database › Create database**: production mode, a location near you (it cannot be changed later). Open **Rules**, delete what is there, paste all of `firestore.rules`, press **Publish**.
+4. Gear icon › **Project settings › Your apps**: press **`</>`**, name it `Uchumika Salama`, register, and copy the values into `src/firebase-config.js`. They are not secret; the rules protect the data.
+5. For the web version: **Authentication › Settings › Authorized domains › Add** `economistlushiku.github.io`.
+
+## Part B: signing key (once)
+
+6. GitHub › **Settings › Secrets and variables › Actions › New repository secret**: `SIGN_KEY` and `SIGN_PASS`. Keep a private copy of both. If they are lost, the installed app can never be updated. Never put them in this repository.
+7. **Actions › Build Uchumika Salama › Run workflow**. When it is green, **Releases** holds `UchumikaSalama.apk`.
+
+## Part C: first use
+
+8. Open the app, type the administrator email and a strong new password, press **Sign in**, then **Create the main administrator account**. Open the link in the email.
+9. **Register school**, and send the starting password to the owner or head teacher.
+10. They add classes, buses by plate number, and routes. Class teachers add students.
+
+## Good to know
+
+- **Every push** tests the security rules and a whole school day before anything is released.
+- **Without internet** a signed-in phone keeps ticking children and sends the ticks later. Alerts to other people go out only when that phone is back online. Adding people and new passwords need a connection.
+- **When the app is closed**, Android keeps a small permanent "on" message and notifies. Phones that stop background apps (Tecno, Infinix, itel, Xiaomi, Oppo, Vivo) need *Notification settings › Open battery settings* and Auto-start. *Force stop* ends it until the app is opened again. iPhones cannot be notified while closed.
+- **Location** is read only on the matron's or driver's phone, only during a trip, and deleted when the trip ends.
+- **Free plan limits**: 50,000 reads and 20,000 writes a day for all schools together. Watch **Usage** in Firebase and move to the paid plan before it fills up: when it is full, the app stops working until the next day.
+- The map uses OpenFreeMap (OpenStreetMap data).
+- This app helps people; it does not replace counting children and walking through the bus.

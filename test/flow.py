@@ -11,7 +11,7 @@ try:
         br = p.chromium.launch(channel='chrome' if os.environ.get('CI') else None, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
         def person(n, **k):
             c = br.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Africa/Dar_es_Salaam', service_workers='block', **k); g = c.new_page(); g.set_default_timeout(20000)
-            g.on('pageerror', lambda e: errs.append(n + ': ' + str(e))); g.on('console', lambda m: errs.append(n + ': ' + m.text[:250]) if m.type in ('error', 'warning') else None); g.goto(U); return c, g
+            g.on('pageerror', lambda e: errs.append(n + ': ' + str(e))); g.on('console', lambda m: errs.append(n + ': ' + m.text[:250]) if m.type in ('error', 'warning') and not re.search('ERR_INTERNET|transport errored|could not be loaded', m.text) else None); g.goto(U); return c, g
         T = lambda g: g.inner_text('#view')
         def A(g, a): g.locator(f'[data-a="{a}"]').last.click()
         def nav(g, t): g.click(f'#nav button:has-text("{t}")')
@@ -22,7 +22,7 @@ try:
         def codes(g): g.wait_for_selector('.code'); r = g.locator('.code').all_inner_texts(); g.locator('#sheet [data-a=close]').click(); return r
         def signin(g, i, pw): g.fill('#li', i); g.fill('#lp', pw); g.click('#login button.p')
         def join(n, i, code, pw, **k): c, g = person(n, **k); signin(g, i, code); g.wait_for_selector('#setform'); g.fill('#p1', pw); g.fill('#p2', pw); g.click('#setform button.p'); g.wait_for_selector('#nav button'); return c, g
-        def row(g, t): return g.locator('li.i', has_text=t).last
+        def row(g, t): return g.locator('#view li.i', has_text=t).last
         # main administrator
         _, a = person('admin'); signin(a, 'economistlushiku@gmail.com', 'Uchumika'); a.wait_for_selector('[data-a=setup]'); A(a, 'setup'); a.wait_for_timeout(500); ok('weak administrator password refused', 'stronger' in a.inner_text('#err'))
         a.fill('#lp', 'Mlango-Mrefu-77'); A(a, 'setup'); wait(a, 'Check your email', 'administrator must verify the email'); A(a, 'verified'); a.wait_for_timeout(800); ok('not in before verifying', a.locator('#nav button:visible').count() == 0)

@@ -223,7 +223,7 @@ const G = {
   async newschool() { if (!needF('sn', 'sa', 'nm', 'ph') || (v('ti') === '*' && !needF('ot'))) return false; const r = await C.saveSchool({ sname: v('sn'), area: v('sa'), stel: tel(v('so')), ...who(), title: ttl() }); issued = r.issued; pick(r.sid); },
   async leader() { if (!needF('nm', 'ph') || (v('ti') === '*' && !needF('ot'))) return false; issued = await C.saveStaff(sel, { ...who(), title: ttl(), perms: ALL }); },
   async limits() { await C.schoolSet(sel, { max: +v('mx') || 0, untilAt: v('un') ? endOf(v('un')) : 0 }, 'limits changed', 'ukomo umebadilishwa'); },
-  async delschool() { if (v('dn').toLowerCase() !== S.schools[sel].name.toLowerCase()) return fail(L('The name does not match.', 'Jina halilingani.'), 'dn'); await C.schoolSet(sel, { gone: true }, 'deleted', 'imefutwa'); pick(null); },
+  async delschool() { if (v('dn').toLowerCase() !== S.schools[sel].name.toLowerCase()) return fail(L('The name does not match.', 'Jina halilingani.'), 'dn'); if (!locked(S.schools[sel]) && await C.countToday(sel)) return fail(L('Children have been recorded today. Stop access now and delete the school tomorrow.', 'Watoto wamerekodiwa leo. Simamisha huduma sasa kisha futa shule kesho.')); await C.schoolSet(sel, { gone: true }, 'deleted', 'imefutwa'); pick(null); },
   async announce() { if (!needF('tx')) return false; await C.announce(v('to') ? [v('to')] : val(S.schools).filter(x => !x.gone).map(x => x.id), v('tx')); toast(L('Sent.', 'Imetumwa.')); },
   async assistant(id) { if (!id && !needF('nm', 'ph')) return false; const c = Object.keys(KINDS).filter(k => chk('k_' + k)); if (!c.length) return fail(L('Choose at least one role.', 'Chagua angalau jukumu moja.')); issued = await C.saveAssist(id, { ...(id ? { name: S.assist[id].name } : who()), can: c, schools: val(S.schools).filter(x => chk('s_' + x.id)).map(x => x.id), untilAt: v('un') ? endOf(v('un')) : 0 }); },
   async class(id) { if (!needF('cn', 'nm', 'ph')) return false; issued = await C.saveClass(role.sid, id, D.classes[id], { cname: v('cn'), ...who() }); },
@@ -259,7 +259,7 @@ const kid = id => D.students[id];
 
 /* ---------- buttons. true: no redraw ---------- */
 const A = {
-  close, open: (n, id) => { open(n, typeof id === 'string' && id ? id : undefined); return true; }, tab(t) { tab = t; scrollTo(0, 0); }, account: () => { open('account'); return true; },
+  close, open: (n, id) => { open(n, typeof id === 'string' && id ? id : undefined); return true; }, tab(t) { tab = t; if (S.adm && t === 'schools' && sel) pick(sel); scrollTo(0, 0); }, account: () => { open('account'); return true; },
   role(id) { pref.set('role', id); tab = ''; pickBus = false; close(); }, lang() { pref.set('lang', lang() === 'sw' ? 'en' : 'sw'); close(); P.background(pref.get('push', PUSH).on, true); },
   async logout(el) { if (S.pending && !sure(el, L('Records are not sent yet. Tap again to log out', 'Kumbukumbu hazijatumwa. Gusa tena kutoka'))) return true; close(); pref.set('gps', null); P.trip(false); P.background(false); ['role', 'work', 'told', 'find'].forEach(k => localStorage.removeItem('salama-' + k)); work = {}; tab = ''; pick(null); await C.leave(); },
   battery: () => { P.battery(); return true; }, repick() { pickBus = !pickBus; },
@@ -283,7 +283,7 @@ const A = {
   late(id) { C.mark(role.sid, kid(id), { late: true }, { k: 'late' }); }, safe(id) { clear(kid(id), L('the parent says the child is with them.', 'mzazi amesema mtoto yupo naye.'), { found: L('with the parent', 'yupo na mzazi'), ask: null }); },
   // main administrator and leaders
   pick(id) { pick(id || null); },
-  async pause() { const x = S.schools[sel], on = !x.stopAt; await C.schoolSet(sel, { stopAt: on ? one?.n.today ? endOf(day) : Date.now() : 0 }, on ? 'access stopped' : 'access given back', on ? 'huduma imesimamishwa' : 'huduma imerudishwa'); },
+  async pause() { const x = S.schools[sel], on = !x.stopAt, n = on ? await C.countToday(sel) : 0; if (one && on) one.n.today = n; await C.schoolSet(sel, { stopAt: on ? n ? endOf(day) : Date.now() : 0 }, on ? 'access stopped' : 'access given back', on ? 'huduma imesimamishwa' : 'huduma imerudishwa'); },
   async restore(id) { await C.schoolSet(id, { gone: false }, 'restored', 'imerudishwa'); }, async erase(id, el) { if (!sure(el, L('Tap again to erase everything', 'Gusa tena kufuta vyote'))) return true; el.textContent = L('Erasing…', 'Inafuta…'); await C.erase(id); },
   async demote(id, el) { if (!sure(el, L('Tap again', 'Gusa tena'))) return true; const m = one.access[id]; await C.accessSet(sel, id, { perms: m.perms.filter(p => p !== 'manage') }, `control removed from ${m.name}`, `${m.name} ameondolewa udhibiti`); },
   async resetpw(pid, t, n, el) { if (!sure(el, L('Tap again to reset', 'Gusa tena kubadili'))) return true; issued = await C.resetPw(pid, t, n); open('issued'); return true; },

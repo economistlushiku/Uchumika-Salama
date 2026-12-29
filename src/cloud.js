@@ -184,6 +184,7 @@ export async function resetPw(pid, t, name) {
 
 // ---------- main administrator ----------
 export function watchSchool(sid, cb) { const o = { access: null, n: {} }, f = on(col(sid, 'access'), s => { o.access = obj(s); cb(o); }); for (const [k, x] of [['students', query(col(sid, 'students'), where('off', '==', false))], ['buses', col(sid, 'vehicles')], ['today', query(col(sid, 'days'), where('date', '==', ymd()))]]) getCountFromServer(x).then(r => { o.n[k] = r.data().count; cb(o); }).catch(bad); return f; }
+export const countToday = async sid => { need(); return (await getCountFromServer(query(col(sid, 'days'), where('date', '==', ymd())))).data().count; };
 export async function schoolSet(sid, v, en, sw) { need(); const b = writeBatch(db), n = S.schools[sid].name; b.update(doc(db, 'schools', sid), v); logTo(b, sid, `${n}: ${en}`, `${n}: ${sw}`); await b.commit(); }
 export async function accessSet(sid, pid, v, en, sw) { need(); const b = writeBatch(db), n = S.schools[sid].name; b.update(at(sid, 'access', pid), v); logTo(b, sid, `${n}: ${en}`, `${n}: ${sw}`); await b.commit(); }
 export async function announce(sids, text) { need(); const b = writeBatch(db); for (const s of sids) b.set(at(s, 'msgs', newId()), { from: 'admin', fn: 'Uchumika', to: ['office'], text, g: 'Office', at: Date.now(), mo: ymd().slice(0, 7) }); logTo(b, '', 'message sent: ' + text, 'ujumbe umetumwa: ' + text); await b.commit(); }

@@ -35,9 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/check-firebase.mjs
-      - name: The private signing key is in place
-        run: test -n "$SIGN_KEY" || { echo "::error::Add the secrets SIGN_KEY and SIGN_PASS (README, part B). Without them people could not update the app."; exit 1; }
-        env: { SIGN_KEY: '${{ secrets.SIGN_KEY }}' }
   android:
     name: Android app
     needs: test
@@ -63,6 +60,9 @@ jobs:
     needs: [firebase, android]
     runs-on: ubuntu-latest
     steps:
+      - name: The private signing key is in place
+        run: test -n "$SIGN_KEY" || { echo "::error::Add the secrets SIGN_KEY and SIGN_PASS (README, part B). Without them people could not update the app."; exit 1; }
+        env: { SIGN_KEY: '${{ secrets.SIGN_KEY }}' }
       - uses: actions/download-artifact@v4
         with: { name: android }
       - uses: softprops/action-gh-release@v2

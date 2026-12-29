@@ -259,13 +259,13 @@ const kid = id => D.students[id];
 
 /* ---------- buttons. true: no redraw ---------- */
 const A = {
-  close, open: (n, id) => { open(n, id || undefined); return true; }, tab(t) { tab = t; scrollTo(0, 0); }, account: () => { open('account'); return true; },
+  close, open: (n, id) => { open(n, typeof id === 'string' && id ? id : undefined); return true; }, tab(t) { tab = t; scrollTo(0, 0); }, account: () => { open('account'); return true; },
   role(id) { pref.set('role', id); tab = ''; pickBus = false; close(); }, lang() { pref.set('lang', lang() === 'sw' ? 'en' : 'sw'); close(); P.background(pref.get('push', PUSH).on, true); },
   async logout(el) { if (S.pending && !sure(el, L('Records are not sent yet. Tap again to log out', 'Kumbukumbu hazijatumwa. Gusa tena kutoka'))) return true; close(); pref.set('gps', null); P.trip(false); P.background(false); ['role', 'work', 'told', 'find'].forEach(k => localStorage.removeItem('salama-' + k)); work = {}; tab = ''; pick(null); await C.leave(); },
   battery: () => { P.battery(); return true; }, repick() { pickBus = !pickBus; },
   share(i) { const x = issued[i]; P.shareText(`Uchumika Salama\n${x.name}\n${L('Phone', 'Simu')}: ${showTel(x.tel)}\n${L('Starting password', 'Nywila ya kuanzia')}: ${x.code}\n${L('You will choose your own password when you sign in.', 'Utachagua nywila yako mwenyewe ukiingia.')}`).then(r => r === 'copied' && toast(L('Copied.', 'Imenakiliwa.'))); return true; },
   copyrep() { navigator.clipboard.writeText(rep).then(() => toast(L('Copied. Paste it into Excel.', 'Imenakiliwa. Bandika kwenye Excel.'))); return true; },
-  wschool(id) { work = { sid: id || null }; pref.set('work', work); }, wact(k, ref) { work = { sid: work.sid, k: k || null, ref }; pref.set('work', work); tab = ''; },
+  wschool(id) { work = { sid: id || null }; pref.set('work', work); }, wact(k, ref) { work = { sid: work.sid, k: k || null, ref: typeof ref === 'string' ? ref : '' }; pref.set('work', work); tab = ''; },
   // bus
   veh(id) { const b = bus(), x = D.vehicles[id], old = plate(b); pickBus = false; if (b.day?.date === day && b.day.veh === id) return; C.busSet(role.sid, b.id, { day: { am: false, pm: false, ...(b.day?.date === day ? b.day : {}), date: day, veh: id, plate: x.plate, seats: x.seats } }, { k: old ? 'chg' : 'veh', x: x.plate }, b.day?.date !== day); },
   skipam(el) { if (!sure(el, L('Tap again: no morning trip', 'Gusa tena: hakuna safari ya asubuhi'))) return true; const b = bus(); C.busSet(role.sid, b.id, { day: { ...b.day, am: true } }); },

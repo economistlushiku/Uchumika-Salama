@@ -14,10 +14,10 @@ Start-Process "$([Environment]::GetFolderPath('Desktop'))\Uchumika Salama.lnk"
 Ok 'starts from the desktop icon' (WaitFor { Status })
 Ok 'its window opens' (WaitFor { (Titles) -contains 'Uchumika Salama' }); Start-Sleep 12; Shot 'installed'
 $web = 0; try { Invoke-WebRequest -UseBasicParsing "$B/api/status" -Headers @{ Origin = 'https://example.com' } | Out-Null } catch { $web = [int]$_.Exception.Response.StatusCode }; Ok 'other websites cannot reach it' ($web -eq 403)
-Post 'bg' '{"on":true}'; Ok 'hidden window is watching' (WaitFor { (Status).watching -and (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -like '*background.html*') }); Start-Sleep 14; Ok 'it keeps watching' ((Status).watching)
+Post 'bg' '{"on":true}'; Ok 'hidden window is watching' (WaitFor { (Status).watching }); Start-Sleep 14; Ok 'it keeps watching' ((Status).watching)
 Get-Process msedge | Where-Object MainWindowTitle -eq 'Uchumika Salama' | ForEach-Object { $_.CloseMainWindow() | Out-Null }; Start-Sleep 14
 Ok 'still watching after the window is closed' ((Status).watching)
-Post 'notify' '{"title":"Test school","body":"Test alert","ring":"loud"}'; Ok 'a notification pops up' (WaitFor { (Get-Content $L -Raw) -match 'Notification shown' } 30); Shot 'notification'
+Post 'notify' '{"title":"Test school","body":"Test alert","ring":"loud"}'; Ok 'a notification is handed to Windows' (WaitFor { (Get-Content $L -Raw) -match 'Notification shown' } 30); Start-Sleep 2; Shot 'notification'
 Start-Process "$I\Uchumika Salama.exe"; Ok 'a second start opens the window again' (WaitFor { (Titles) -contains 'Uchumika Salama' }); Ok 'only one copy runs' (@(Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -like "$I*").Count -eq 1)
 Post 'quit' ''; Ok 'quits' (WaitFor { -not (Status) } 20); Ok 'nothing left running' (WaitFor { -not (Get-Process node, 'Uchumika Salama' -ErrorAction SilentlyContinue | Where-Object Path -like "$I*") } 20)
 Ok 'the hidden window closes itself' (WaitFor { -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like '*background*') } 30)

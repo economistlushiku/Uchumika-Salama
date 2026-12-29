@@ -2,7 +2,7 @@
 
 Web version (iPhone and computers): <https://economistlushiku.github.io/Uchumika-Salama/>
 
-Know where every child is, from home to school and back. Android app, plus a web version for iPhones and computers. English and Kiswahili.
+Know where every child is, from home to school and back. Android app, Windows program, and a web version for iPhones. English and Kiswahili.
 
 Main administrator › registers schools and assistants. School leaders › classes, buses, routes, staff. Class teachers › students and the register. Matron, patron or driver › the bus. Parents › their own children.
 
@@ -16,7 +16,7 @@ Main administrator › registers schools and assistants. School leaders › clas
 ## Part B: signing key (once)
 
 6. GitHub › **Settings › Secrets and variables › Actions › New repository secret**: `SIGN_KEY` and `SIGN_PASS`. Keep a private copy of both. If they are lost, the installed app can never be updated. Never put them in this repository.
-7. **Actions › Build Uchumika Salama › Run workflow**. When it is green, **Releases** holds `UchumikaSalama.apk`.
+7. **Actions › Build Uchumika Salama › Run workflow**. When it is green, **Releases** holds `UchumikaSalama.apk`, `Uchumika-Salama-Setup.exe` and `Uchumika-Salama-Portable.exe`.
 
 ## Part C: first use
 
@@ -29,6 +29,7 @@ Main administrator › registers schools and assistants. School leaders › clas
 - **Every push** tests the security rules and a whole school day before anything is released.
 - **Without internet** a signed-in phone keeps ticking children and sends the ticks later. Alerts to other people go out only when that phone is back online. Adding people and new passwords need a connection.
 - **When the app is closed**, Android keeps a small permanent "on" message and notifies. Phones that stop background apps (Tecno, Infinix, itel, Xiaomi, Oppo, Vivo) need *Notification settings › Open battery settings* and Auto-start. *Force stop* ends it until the app is opened again. iPhones cannot be notified while closed.
+- **On Windows** (10 or 11, with Edge or Chrome) the tray icon near the clock has Open and Quit. After closing the window it keeps notifying until Quit. The Windows files are not signed by a paid certificate, so SmartScreen may warn the first time.
 - **Location** is read only on the matron's or driver's phone, only during a trip, and deleted when the trip ends.
 - **Free plan limits**: 50,000 reads and 20,000 writes a day for all schools together. Watch **Usage** in Firebase and move to the paid plan before it fills up: when it is full, the app stops working until the next day.
 - **Backups**: the free plan has none. The paid Blaze plan adds daily backups; switch it on before several schools depend on the app.

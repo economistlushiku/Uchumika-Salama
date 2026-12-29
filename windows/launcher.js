@@ -12,7 +12,7 @@ const PANEL_ONLY = process.argv.includes('--panel');
 const DIR = path.join(process.env.APPDATA || os.homedir(), 'UchumikaSalama'); fs.mkdirSync(DIR, { recursive: true });
 const DESK = path.join(DIR, 'desk.json'), SET = path.join(DIR, 'settings.json'), LOG = path.join(DIR, 'log.txt');
 let bg = false; try { bg = !!JSON.parse(fs.readFileSync(SET, 'utf8')).bg; } catch { /* first time */ }
-let bgSeen = 0, notes = [];
+let bgSeen = 0, bgTried = 0, notes = [];
 try { if (fs.statSync(LOG).size > 5e5) fs.rmSync(LOG); } catch { /* no log yet */ }
 const log = t => { console.log(t); try { fs.appendFileSync(LOG, new Date().toISOString() + ' ' + t + '\n'); } catch { /* no log */ } };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -26,7 +26,7 @@ function openWindow(url, extra) {
   exec('start "" msedge' + flags, e1 => { if (e1) exec('start "" chrome' + flags, e2 => { if (e2) exec(`start "" "${url}"`); }); });
 }
 const openMain = port => openWindow(`http://localhost:${port}/`, '--window-size=1120,800');
-const openBg = port => { if (bg && Date.now() - bgSeen > 12000) { bgSeen = Date.now(); openWindow(`http://localhost:${port}/background.html`, '--window-position=-32000,-32000 --window-size=300,200'); } };
+const openBg = port => { if (bg && Date.now() - Math.max(bgSeen, bgTried) > 12000) { bgTried = Date.now(); openWindow(`http://localhost:${port}/background.html`, '--window-position=-32000,-32000 --window-size=300,200'); } };
 
 function serve(port) {
   const srv = http.createServer((req, res) => {
@@ -47,7 +47,7 @@ function serve(port) {
         res.end('ok');
         if (u.pathname === '/api/quit') setTimeout(() => process.exit(0), 200);
         else if (u.pathname === '/api/open') openMain(port);
-        else if (u.pathname === '/api/bg') { bg = !!j.on; try { fs.writeFileSync(SET, JSON.stringify({ bg })); } catch (e) { log('settings: ' + e.message); } if (!bg) bgSeen = 0; openBg(port); }
+        else if (u.pathname === '/api/bg') { bg = !!j.on; try { fs.writeFileSync(SET, JSON.stringify({ bg })); } catch (e) { log('settings: ' + e.message); } if (!bg) bgSeen = bgTried = 0; openBg(port); }
         else if (u.pathname === '/api/notify') { notes = notes.concat({ id: Math.max(Date.now(), (notes.at(-1)?.id || 0) + 1), title: String(j.title || APP), body: String(j.body || ''), ring: String(j.ring || '') }).slice(-40); try { fs.writeFileSync(DESK, JSON.stringify({ instant: notes })); } catch (e) { log('notify: ' + e.message); } }
       });
       return;

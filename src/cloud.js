@@ -1,9 +1,9 @@
 // Firebase: sign-in, live data, and every change. firestore.rules decides on the server what each person may do.
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, sendEmailVerification, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, collection, getDoc, getDocFromServer, getDocs, getCountFromServer, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, limit, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
+import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, disableNetwork, enableNetwork, doc, collection, getDoc, getDocFromServer, getDocs, getCountFromServer, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, limit, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
 import { firebaseConfig as real } from './firebase-config.js';
-import { newId, newCode, ymd, uniq, locked, ALL, FT, hm } from './core.js';
+import { newId, newCode, ymd, uniq, locked, ALL, FT, now, clockOff, setClock } from './core.js';
 
 export const ADMIN = 'economistlushiku@gmail.com';
 const EMU = typeof EMULATOR !== 'undefined' && EMULATOR, cfg = EMU ? { apiKey: 'demo', projectId: 'demo-salama', authDomain: 'demo-salama.firebaseapp.com' } : real;
@@ -17,11 +17,21 @@ function init() {
 }
 const alias = (t, v) => `${t}.${v}@uchumika-salama.example.com`; // never receives mail
 const obj = s => Object.fromEntries(s.docs.map(d => [d.id, { ...d.data(), id: d.id }]));
-export const empty = () => ({ classes: {}, buses: {}, vehicles: {}, students: {}, contacts: {}, days: {}, reasons: {}, alerts: {}, msgs: {}, staff: {}, gps: {} });
+export const empty = () => ({ classes: {}, buses: {}, vehicles: {}, students: {}, contacts: {}, days: {}, reasons: {}, alerts: {}, msgs: {}, staff: {}, gps: {}, free: {} });
 export const S = { ready: false, user: null, adm: false, verify: false, gone: false, pid: null, me: null, asst: null, schools: {}, acc: {}, links: null, assist: {}, log: [], pending: false };
 let base = [], per = {}, tell = () => {}, unsent = 0;
 const bad = e => { console.warn('sync', e?.code || e); if (e?.code && e.code !== 'permission-denied') tell(e); };
 const on = (q, f, no) => onSnapshot(q, f, e => { bad(e); no?.(e); });
+
+// The sign-in token carries the server's time. A phone with a wrong date would otherwise write on the wrong day.
+let checked = 0;
+export async function checkClock() {
+  const u = auth?.currentUser; if (!u || !navigator.onLine || (EMU && window.__noskew) || Math.abs(Date.now() - checked) < 36e5) return;
+  try { const a = Date.now(), r = await u.getIdTokenResult(true), b = Date.now(); if (b - a > 15000 || b < a) return; checked = b; const off = Date.parse(r.issuedAtTime) + 500 - (a + b) / 2, v = Math.abs(off) < 60000 ? 0 : Math.round(off); if (Math.abs(v - clockOff()) > 5000) { setClock(v); tell(); } } catch (e) { console.info('clock', e?.code); }
+}
+// After a long sleep or a new day the old connection may be dead without knowing it. Open a new one.
+let woke = 0;
+export async function wake() { if (!db || !navigator.onLine) return; checkClock(); if (Math.abs(Date.now() - woke) < 60000) return; woke = Date.now(); try { await disableNetwork(db); } catch {} finally { await enableNetwork(db).catch(() => {}); } }
 
 // ---------- who is signed in ----------
 export function start(changed) {
@@ -29,7 +39,7 @@ export function start(changed) {
   onAuthStateChanged(auth, u => {
     base.forEach(f => f()); Object.values(per).flat().forEach(f => f()); base = []; per = {};
     Object.assign(S, { user: u, adm: false, verify: false, gone: false, pid: null, me: null, asst: null, schools: {}, acc: {}, links: null, assist: {}, log: [], ready: !u });
-    if (!u) return tell();
+    if (!u) return tell(); checkClock();
     if (u.email === ADMIN) { if (!u.emailVerified) { S.verify = true; S.ready = true; return tell(); } S.adm = true; S.pid = 'admin'; S.me = { name: 'Uchumika' }; S.ready = true;
       base.push(on(collection(db, 'schools'), s => { S.schools = obj(s); tell(); }), on(collection(db, 'assist'), s => { S.assist = obj(s); tell(); }), on(query(collection(db, 'log'), orderBy('at', 'desc'), limit(100)), s => { S.log = s.docs.map(d => d.data()); tell(); })); return tell(); }
     base.push(on(doc(db, 'logins', u.uid), s => {
@@ -50,7 +60,7 @@ function asstSchools() {
   if (a.schools.length) per._a = a.schools.map(id => on(doc(db, 'schools', id), d => { if (d.exists()) put(id, d.data()); tell(); }));
   else per._a = [on(collection(db, 'schools'), s => { s.docs.forEach(d => put(d.id, d.data())); tell(); })];
 }
-export const asstOn = () => S.asst?.active && !(S.asst.untilAt && Date.now() > S.asst.untilAt);
+export const asstOn = () => S.asst?.active && !(S.asst.untilAt && now() > S.asst.untilAt);
 // Every role this person has, in every school.
 export function roles() {
   const out = []; if (asstOn()) out.push({ k: 'asst', id: 'asst' });
@@ -93,7 +103,7 @@ export function openRole(c, D, changed, bg) {
     if (c.k !== 'par' || c.live) w('days', q(col(s, 'days'), where(k, has, v), where('date', '==', d)));
     w('alerts', q(col(s, 'alerts'), where(k, has, v), where('date', '==', d)));
     if (c.k === 'par' || !bg) w('students', q(col(s, 'students'), where(sk, has, v)));
-    if (!bg) { if (c.k !== 'par') w('contacts', q(col(s, 'contacts'), where(sk, '==', v))); if (c.k === 'bus') w('vehicles', col(s, 'vehicles')); w('reasons', q(col(s, 'reasons'), where(k, has, v), where('date', '==', d), ...(c.k === 'bus' ? [where('both', '==', true)] : []))); }
+    if (!bg) { if (c.k !== 'par') w('contacts', q(col(s, 'contacts'), where(sk, '==', v))); if (c.k === 'bus') { w('vehicles', col(s, 'vehicles')); w('free', q(col(s, 'students'), where('ride', '==', true), where('bus', '==', null))); } w('reasons', q(col(s, 'reasons'), where(k, has, v), where('date', '==', d), ...(c.k === 'bus' ? [where('both', '==', true)] : []))); }
   }
   many('msgs', box); return () => subs.forEach(f => f());
 }
@@ -104,25 +114,25 @@ export const putGps = (s, b, g) => setDoc(at(s, 'gps', b), g);
 // ---------- changes ----------
 // Saved on this phone at once and sent when there is a connection. The bus keeps working where the network drops.
 function send(p) { unsent++; S.pending = true; p.then(() => pref_synced()).catch(e => { console.error(e); tell({ code: e.code || 'save' }); }).finally(() => { if (!--unsent) S.pending = false; tell(); }); }
-const pref_synced = () => { try { localStorage.setItem('salama-synced', Date.now()); } catch {} };
+const pref_synced = () => { try { localStorage.setItem('salama-synced', now()); } catch {} };
 export function watchPending() { init(); S.pending = true; waitForPendingWrites(db).then(() => { if (!unsent) S.pending = false; tell(); }).catch(() => {}); }
 export function mark(sid, s, patch, ev, date = ymd()) {
   const v = Object.fromEntries(Object.entries(patch).map(([k, x]) => [k, x === null ? deleteField() : x]));
-  send(setDoc(at(sid, 'days', date + '_' + s.id), { date, mo: date.slice(0, 7), stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, by: S.pid, ...v, ...(ev ? { ev: arrayUnion({ at: Date.now(), by: S.pid, n: S.me.name, ...ev }) } : {}) }, { merge: true }));
+  send(setDoc(at(sid, 'days', date + '_' + s.id), { date, mo: date.slice(0, 7), stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, by: S.pid, ...v, ...(ev ? { ev: arrayUnion({ at: now(), by: S.pid, n: S.me.name, ...ev }) } : {}) }, { merge: true }));
 }
 export function alarm(sid, s, k, x, patch = {}) {
   mark(sid, s, { ...patch, lost: true });
-  send(setDoc(at(sid, 'alerts', ymd() + '_' + s.id + '_' + k), { date: ymd(), stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, k, x: x || '', at: Date.now(), by: S.pid, who: S.me.name, open: true }, { mergeFields: ['date', 'stu', 'name', 'cid', 'bus', 'par', 'k', 'x', 'at', 'by', 'who', 'open'] }));
+  send(setDoc(at(sid, 'alerts', ymd() + '_' + s.id + '_' + k), { date: ymd(), stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, k, x: x || '', at: now(), by: S.pid, who: S.me.name, open: true }, { mergeFields: ['date', 'stu', 'name', 'cid', 'bus', 'par', 'k', 'x', 'at', 'by', 'who', 'open'] }));
 }
-export const closeAlert = (sid, a, note) => send(updateDoc(at(sid, 'alerts', a.id), { open: false, end: Date.now(), note, endBy: S.pid }));
-export const busSet = (sid, id, v, ev, fresh) => send(updateDoc(at(sid, 'buses', id), { ...v, ...(ev ? { ev: fresh ? [{ at: Date.now(), by: S.pid, n: S.me.name, ...ev }] : arrayUnion({ at: Date.now(), by: S.pid, n: S.me.name, ...ev }) } : {}) }));
+export const closeAlert = (sid, a, note) => send(updateDoc(at(sid, 'alerts', a.id), { open: false, end: now(), note, endBy: S.pid }));
+export const busSet = (sid, id, v, ev, fresh) => send(updateDoc(at(sid, 'buses', id), { ...v, ...(ev ? { ev: fresh ? [{ at: now(), by: S.pid, n: S.me.name, ...ev }] : arrayUnion({ at: now(), by: S.pid, n: S.me.name, ...ev }) } : {}) }));
 export const stopGps = (sid, id) => send(deleteDoc(at(sid, 'gps', id)));
 export const regSet = (sid, id, reg) => send(updateDoc(at(sid, 'classes', id), { reg }));
 export function absent(sid, s, date, r, x, both) {
-  send(setDoc(at(sid, 'reasons', date + '_' + s.id), { date, stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, r, x, both, by: S.pid, at: Date.now() }));
+  send(setDoc(at(sid, 'reasons', date + '_' + s.id), { date, stu: s.id, name: s.name, cid: s.cls, bus: s.bus || null, par: s.par, r, x, both, by: S.pid, at: now() }));
   mark(sid, s, { abs: true, late: null }, { k: 'abs' }, date);
 }
-export const message = (sid, to, text, g) => { const id = newId(); send(setDoc(at(sid, 'msgs', id), { from: S.pid, fn: S.me.name, to, text, g, at: Date.now(), mo: ymd().slice(0, 7) })); };
+export const message = (sid, to, text, g) => { const id = newId(); send(setDoc(at(sid, 'msgs', id), { from: S.pid, fn: S.me.name, to, text, g, at: now(), mo: ymd().slice(0, 7) })); };
 export async function monthDays(sid, cid, mo) { return (await getDocs(query(col(sid, 'days'), where('cid', '==', cid), where('mo', '==', mo)))).docs.map(d => d.data()); }
 export async function contact(sid, id) { const d = await getDoc(at(sid, 'contacts', id)); return d.data() || { list: [] }; }
 
@@ -140,20 +150,20 @@ async function person(b, sid, name, t, issued) {
   need(); const p = await getDocFromServer(doc(db, 'phones', t));
   if (p.exists()) { const pid = p.data().pid; if (sid) { const a = await getDoc(at(sid, 'access', pid)); if (!a.exists()) b.update(doc(db, 'people', pid), { multi: true, via: sid }); return { pid, acc: a.data() }; } return { pid }; }
   const pid = newId(), code = newCode(), n = await newLogin(t, code, 1);
-  b.set(doc(db, 'people', pid), { name, tel: t, uid: n.uid, temp: true, home: sid || '', multi: false, at: Date.now() }); b.set(doc(db, 'logins', n.uid), { pid, via: sid || '' }); b.set(doc(db, 'phones', t), { v: n.v, pid, via: sid || '' });
+  b.set(doc(db, 'people', pid), { name, tel: t, uid: n.uid, temp: true, home: sid || '', multi: false, at: now() }); b.set(doc(db, 'logins', n.uid), { pid, via: sid || '' }); b.set(doc(db, 'phones', t), { v: n.v, pid, via: sid || '' });
   issued.push({ name, tel: t, code }); return { pid };
 }
 function give(b, sid, p, name, t, add) {
   const o = p.acc; b.set(doc(db, 'people', p.pid, 'schools', sid), { name: S.schools[sid]?.name || add.sname || '' });
   if (o) { const u = {}; if (add.par) u.par = true; if (add.perms) u.perms = add.perms; if (add.title) u.title = add.title; if (add.cls) u.cls = arrayUnion(add.cls); if (add.bus) u.bus = arrayUnion(add.bus); b.update(at(sid, 'access', p.pid), u); }
-  else b.set(at(sid, 'access', p.pid), { name, tel: t, title: add.title || '', perms: add.perms || [], cls: add.cls ? [add.cls] : [], bus: add.bus ? [add.bus] : [], par: !!add.par, live: true, at: Date.now() });
+  else b.set(at(sid, 'access', p.pid), { name, tel: t, title: add.title || '', perms: add.perms || [], cls: add.cls ? [add.cls] : [], bus: add.bus ? [add.bus] : [], par: !!add.par, live: true, at: now() });
 }
-const logTo = (b, sid, en, sw) => { if (S.adm || asstOn()) b.set(doc(db, 'log', newId()), { at: Date.now(), by: S.pid, who: S.me.name, sid: sid || '', en, sw }); };
+const logTo = (b, sid, en, sw) => { if (S.adm || asstOn()) b.set(doc(db, 'log', newId()), { at: now(), by: S.pid, who: S.me.name, sid: sid || '', en, sw }); };
 const own = () => S.adm ? {} : { by: S.pid };
 export async function saveSchool(v) { // a new school with its first leader
   const b = writeBatch(db), sid = newId(), issued = [], p = await person(b, '', v.name, v.tel, issued);
   if (!issued.length) b.update(doc(db, 'people', p.pid), { multi: true, via: 'admin' }); else b.update(doc(db, 'people', p.pid), { home: sid });
-  b.set(doc(db, 'schools', sid), { name: v.sname, area: v.area, tel: v.stel || v.tel, ft: Object.fromEntries(Object.keys(FT).map(k => [k, true])), stopAt: 0, untilAt: 0, max: 0, gone: false, at: Date.now() });
+  b.set(doc(db, 'schools', sid), { name: v.sname, area: v.area, tel: v.stel || v.tel, ft: Object.fromEntries(Object.keys(FT).map(k => [k, true])), stopAt: 0, untilAt: 0, max: 0, gone: false, at: now() });
   give(b, sid, p, v.name, v.tel, { perms: ALL, title: v.title, sname: v.sname }); logTo(b, sid, `${v.sname}: registered, full control given to ${v.name}`, `${v.sname}: imesajiliwa, udhibiti kamili kwa ${v.name}`); await b.commit(); return { sid, issued };
 }
 export async function saveStaff(sid, v) { const b = writeBatch(db), issued = [], p = await person(b, sid, v.name, v.tel, issued); give(b, sid, p, v.name, v.tel, { perms: v.perms, title: v.title }); logTo(b, sid, `added ${v.title} at ${S.schools[sid].name}`, `ameongeza ${v.title}, ${S.schools[sid].name}`); await b.commit(); return issued; }
@@ -169,12 +179,22 @@ export async function saveVehicle(sid, id, v) { need(); const b = writeBatch(db)
 export async function saveStudent(sid, id, v) {
   const b = writeBatch(db), issued = [], list = [];
   for (const g of v.parents) { const p = await person(b, sid, g.name, g.tel, issued); if (list.some(x => x.pid === p.pid)) continue; if (!p.acc?.par) give(b, sid, p, g.name, g.tel, { par: true }); list.push({ pid: p.pid, name: g.name, tel: g.tel }); }
-  const k = id || newId(), d = { name: v.name, cls: v.cls, bus: v.bus || null, stop: v.stop || 0, par: list.map(x => x.pid), off: false }, c = { cls: v.cls, bus: v.bus || null, list };
-  if (id) { b.update(at(sid, 'students', k), d); b.set(at(sid, 'contacts', k), { ...c, ...(v.by ? { by: v.by } : {}) }); } else { b.set(at(sid, 'students', k), { ...d, by: S.pid, at: Date.now() }); b.set(at(sid, 'contacts', k), { ...c, by: S.pid }); logTo(b, sid, `registered a student in ${v.cname}, ${S.schools[sid].name}`, `amesajili mwanafunzi ${v.cname}, ${S.schools[sid].name}`); }
+  const k = id || newId(), d = { name: v.name, cls: v.cls, ride: !!v.ride, bus: v.ride && v.bus || null, stop: v.stop || 0, par: list.map(x => x.pid), off: false }, c = { cls: v.cls, bus: d.bus, list };
+  if (id) { b.update(at(sid, 'students', k), d); b.set(at(sid, 'contacts', k), { ...c, ...(v.by ? { by: v.by } : {}) }, { merge: true }); } else { b.set(at(sid, 'students', k), { ...d, by: S.pid, at: now() }); b.set(at(sid, 'contacts', k), { ...c, by: S.pid }); logTo(b, sid, `registered a student in ${v.cname}, ${S.schools[sid].name}`, `amesajili mwanafunzi ${v.cname}, ${S.schools[sid].name}`); }
   await b.commit(); return issued;
 }
 export async function assignBus(sid, id, bus, stop, bname) { need(); const b = writeBatch(db); b.update(at(sid, 'students', id), { bus, stop }); b.update(at(sid, 'contacts', id), { bus }); logTo(b, sid, `put a student on ${bname}, ${S.schools[sid].name}`, `ameweka mwanafunzi ${bname}, ${S.schools[sid].name}`); await b.commit(); }
-export async function dropStudent(sid, s) { need(); const b = writeBatch(db); b.update(at(sid, 'students', s.id), { off: true, bus: null, par: [] }); b.delete(at(sid, 'contacts', s.id)); await b.commit(); }
+// Bus staff: put children who use the school bus on their own route, change the stop, or take a child off. One write per child,
+// so that a child another route has just taken does not stop the others.
+export async function takeKids(sid, bus, ids, stop) {
+  need(); const r = await Promise.allSettled(ids.map(id => { const b = writeBatch(db); b.update(at(sid, 'students', id), { bus, stop }); b.update(at(sid, 'contacts', id), { bus }); return b.commit(); }));
+  const no = ids.filter((_, i) => r[i].status === 'rejected'); if (no.length === ids.length) throw r[0].reason; return no;
+}
+export async function stopSet(sid, id, stop) { need(); await updateDoc(at(sid, 'students', id), { stop }); }
+export async function leaveBus(sid, id) { need(); const b = writeBatch(db); b.update(at(sid, 'students', id), { bus: null, stop: 0, ride: true }); b.update(at(sid, 'contacts', id), { bus: null }); await b.commit(); }
+// Where the child lives. It is kept with the parents' phone numbers, so only the child's own staff can read it.
+export const placeSet = (sid, id, p) => send(updateDoc(at(sid, 'contacts', id), { place: { lat: p.lat, lng: p.lng, by: S.pid, at: now() } }));
+export async function dropStudent(sid, s) { need(); const b = writeBatch(db); b.update(at(sid, 'students', s.id), { off: true, ride: false, bus: null, par: [] }); b.delete(at(sid, 'contacts', s.id)); await b.commit(); }
 export async function remove(sid, what, o) { need(); const b = writeBatch(db); b.delete(at(sid, what, o.id)); const k = { classes: 'cls', buses: 'bus' }[what]; if (k && o.pid) b.update(at(sid, 'access', o.pid), { [k]: arrayRemove(o.id) }); await b.commit(); }
 export async function resetPw(pid, t, name) {
   need(); const p = await getDocFromServer(doc(db, 'people', pid)), ph = await getDocFromServer(doc(db, 'phones', t)), code = newCode(), n = await newLogin(t, code, ph.data().v + 1), b = writeBatch(db);
@@ -187,10 +207,10 @@ export function watchSchool(sid, cb) { const o = { access: null, n: {} }, f = on
 export const countToday = async sid => { need(); return (await getCountFromServer(query(col(sid, 'days'), where('date', '==', ymd())))).data().count; };
 export async function schoolSet(sid, v, en, sw) { need(); const b = writeBatch(db), n = S.schools[sid].name; b.update(doc(db, 'schools', sid), v); logTo(b, sid, `${n}: ${en}`, `${n}: ${sw}`); await b.commit(); }
 export async function accessSet(sid, pid, v, en, sw) { need(); const b = writeBatch(db), n = S.schools[sid].name; b.update(at(sid, 'access', pid), v); logTo(b, sid, `${n}: ${en}`, `${n}: ${sw}`); await b.commit(); }
-export async function announce(sids, text) { need(); const b = writeBatch(db); for (const s of sids) b.set(at(s, 'msgs', newId()), { from: 'admin', fn: 'Uchumika', to: ['office'], text, g: 'Office', at: Date.now(), mo: ymd().slice(0, 7) }); logTo(b, '', 'message sent: ' + text, 'ujumbe umetumwa: ' + text); await b.commit(); }
+export async function announce(sids, text) { need(); const b = writeBatch(db); for (const s of sids) b.set(at(s, 'msgs', newId()), { from: 'admin', fn: 'Uchumika', to: ['office'], text, g: 'Office', at: now(), mo: ymd().slice(0, 7) }); logTo(b, '', 'message sent: ' + text, 'ujumbe umetumwa: ' + text); await b.commit(); }
 export async function saveAssist(id, v) {
   const b = writeBatch(db), issued = []; let pid = id, d = { can: v.can, schools: v.schools, untilAt: v.untilAt };
-  if (!id) { const p = await person(b, '', v.name, v.tel, issued); pid = p.pid; if (S.assist[pid]) throw { code: 'already' }; Object.assign(d, { name: v.name, tel: v.tel, active: true, at: Date.now() }); if (!issued.length) b.update(doc(db, 'people', pid), { multi: true, via: 'admin' }); }
+  if (!id) { const p = await person(b, '', v.name, v.tel, issued); pid = p.pid; if (S.assist[pid]) throw { code: 'already' }; Object.assign(d, { name: v.name, tel: v.tel, active: true, at: now() }); if (!issued.length) b.update(doc(db, 'people', pid), { multi: true, via: 'admin' }); }
   b.set(doc(db, 'assist', pid), d, { merge: true }); logTo(b, '', `assistant ${v.name}: ${id ? 'access changed' : 'added'}`, `msaidizi ${v.name}: ${id ? 'ruhusa zimebadilishwa' : 'ameongezwa'}`); await b.commit(); return issued;
 }
 export async function assistSet(a, on) { need(); const b = writeBatch(db); b.update(doc(db, 'assist', a.id), { active: on }); logTo(b, '', `assistant ${a.name}: access ${on ? 'on' : 'off'}`, `msaidizi ${a.name}: ruhusa ${on ? 'imewashwa' : 'imezimwa'}`); await b.commit(); }

@@ -12,4 +12,5 @@ const open = await at('phones/000'), body = await open.text(), shut = await at('
 if (open.status === 404 && /database/i.test(body) && /does not exist/i.test(body)) stop('Create the Firestore database (production mode).');
 if (open.status !== 404 && open.status !== 200) stop('The security rules are not published yet. Paste firestore.rules in Firestore > Rules and press Publish. (' + open.status + ')');
 if (shut.status !== 403 || other.status !== 403) stop('The database is open to strangers. Paste firestore.rules in Firestore > Rules and press Publish.');
+if ((await at('rules/v2')).status !== 404) stop('The security rules in Firebase are an older version. Paste firestore.rules in Firestore > Rules and press Publish.');
 console.log('Firebase project ' + c.projectId + ' is ready.');

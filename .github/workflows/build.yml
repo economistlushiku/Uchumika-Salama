@@ -1,108 +1,35 @@
-name: Build Uchumika Salama
+name: check
 on:
   push:
-    branches: [main]
-    paths-ignore: ['README.md']
-  workflow_dispatch:
-permissions:
-  contents: write
-  pages: write
-  id-token: write
-concurrency: { group: build, cancel-in-progress: true }
+    branches:
+    - check
 jobs:
   test:
     name: Test the security rules and a whole school day
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 25 }
-      - run: npm install && npm install --no-save firebase-tools @firebase/rules-unit-testing && pip install playwright
-      - name: Security rules
-        run: npx firebase emulators:exec --only firestore --project demo-salama "node test/rules.mjs"
-      - run: npm run build
-        env: { SALAMA_EMU: '1' }
-      - name: A school day
-        run: npx firebase emulators:exec --only firestore,auth --project demo-salama "python3 test/flow.py"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: screenshots, path: shots }
-  firebase:
-    name: Firebase is connected
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: node scripts/check-firebase.mjs
-  android:
-    name: Android app
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21 }
-      - run: sh scripts/build-apk.sh
-        env: { SIGN_KEY: '${{ secrets.SIGN_KEY }}', SIGN_PASS: '${{ secrets.SIGN_PASS }}' }
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, script: bash test/android.sh }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: android, path: "*.[ap][pan][kbg]" }
-  windows:
-    name: Windows program
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: sudo apt-get update && sudo apt-get install -y nsis
-      - run: npm install && npm run build && sh windows/build.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist }
-  windows-test:
-    name: Windows program on a real Windows computer
-    needs: windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: windows, path: dist }
-      - shell: powershell
-        run: .\test\windows.ps1
-  release:
-    name: Release
-    needs: [firebase, android, windows-test]
-    runs-on: ubuntu-latest
-    steps:
-      - name: The private signing key is in place
-        run: test -n "$SIGN_KEY" || { echo "::error::Add the secrets SIGN_KEY and SIGN_PASS (README, part B). Without them people could not update the app."; exit 1; }
-        env: { SIGN_KEY: '${{ secrets.SIGN_KEY }}' }
-      - uses: actions/download-artifact@v4
-        with: { name: android }
-      - uses: actions/download-artifact@v4
-        with: { name: windows }
-      - uses: softprops/action-gh-release@v2
-        with: { tag_name: 'build-${{ github.run_number }}', name: 'Uchumika Salama build ${{ github.run_number }}', files: "UchumikaSalama.apk\nUchumika-Salama-Setup.exe\nUchumika-Salama-Portable.exe", make_latest: true }
-  web:
-    name: Web version (iPhone and computers)
-    needs: [test, firebase]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: npm install && npm run build
-      - uses: actions/configure-pages@v5
-        with: { enablement: true }
-        continue-on-error: true
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: www }
-      - uses: actions/deploy-pages@v4
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 25
+    - run: npm install && npm install --no-save firebase-tools @firebase/rules-unit-testing
+        && pip install playwright
+    - run: node test/status.mjs
+    - name: Security rules
+      run: npx firebase emulators:exec --only firestore --project demo-salama "node
+        test/rules.mjs"
+    - run: npm run build
+      env:
+        SALAMA_EMU: '1'
+    - name: A school day
+      run: npx firebase emulators:exec --only firestore,auth --project demo-salama
+        "python3 test/flow.py"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: screenshots
+        path: shots

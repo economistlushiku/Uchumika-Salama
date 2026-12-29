@@ -1,5 +1,11 @@
 // Words, dates, permissions, and the one place that decides where a child is.
 export const pref = { get(k, d) { try { return JSON.parse(localStorage.getItem('salama-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('salama-' + k, JSON.stringify(v)); } catch {} } };
+// The right time, even when the phone's own clock is wrong (cloud.js measures the difference), and always East Africa Time,
+// so that every phone agrees which day it is.
+let skew = pref.get('skew', 0); const Z = 3 * 36e5, D1 = 864e5;
+export const now = () => Date.now() + skew;
+export const clockOff = () => skew;
+export const setClock = v => { skew = v; pref.set('skew', v); };
 export const lang = () => pref.get('lang', 'en');
 export const L = (en, sw) => lang() === 'sw' ? sw : en;
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -8,13 +14,15 @@ export const first = n => String(n || '').trim().split(/\s+/)[0];
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(15)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('');
 export const newCode = () => newId().slice(0, 8);
 const p2 = n => String(n).padStart(2, '0');
-export const hm = t => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
-export const ymd = (d = new Date()) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
-export const parse = s => { const [y, m, d] = s.split('-'); return new Date(+y, m - 1, +d); };
-export const plus = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const iso = t => new Date(+t + Z).toISOString();
+export const hm = t => iso(t).slice(11, 16);
+export const ymd = (t = now()) => iso(t).slice(0, 10);
+export const parse = s => new Date(Date.parse(s + 'T00:00:00Z') - Z);
+export const plus = (s, n) => ymd(parse(s).getTime() + n * D1);
+export const months = n => { let [y, m] = ymd().split('-').map(Number); return Array.from({ length: n }, () => { const r = y + '-' + p2(m); if (!--m) { m = 12; y--; } return r; }); };
 export const endOf = s => parse(plus(s, 1)).getTime();
 const DN = ['Sun Jpl', 'Mon Jtt', 'Tue Jnn', 'Wed Jtn', 'Thu Alh', 'Fri Iju', 'Sat Jms'];
-export const dayName = s => { const d = parse(s), [e, w] = DN[d.getDay()].split(' '); return L(e, w) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
+export const dayName = s => { const d = new Date(s + 'T00:00:00Z'), [e, w] = DN[d.getUTCDay()].split(' '); return L(e, w) + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };
 // "0712 345 678" and "+255 712 345 678" both give 255712345678. Other countries: type + and the full number.
 export const tel = p => { const t = String(p || '').trim(); let d = t.replace(/\D/g, ''); if (t[0] === '+' || d.startsWith('00')) d = d.replace(/^00/, ''); else if (d[0] === '0') d = '255' + d.slice(1); else if (d.length === 9) d = '255' + d; return d.length >= 10 && d.length <= 15 && !(d.startsWith('255') && d.length !== 12) ? d : ''; };
 export const showTel = d => d ? '+' + (d.startsWith('255') ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d+)$/, '$1 $2 $3 $4') : d) : '';
@@ -50,10 +58,20 @@ export const REASONS = [['Sick', 'Anaumwa'], ['Family matter', 'Suala la kifamil
 export const plate = (b, d = ymd()) => b?.day?.date === d ? b.day.plate : '';
 export const bn = b => b ? plate(b) ? `${plate(b)} (${b.name})` : b.name : '';
 export const running = (b, d = ymd()) => b?.trip?.date === d ? b.trip : null;
-export const locked = s => s.gone || (s.stopAt && Date.now() >= s.stopAt) || (s.untilAt && Date.now() >= s.untilAt);
+export const locked = s => s.gone || (s.stopAt && now() >= s.stopAt) || (s.untilAt && now() >= s.untilAt);
 
+// Does the child use the school bus? Bus staff then choose which children are on their own route.
+export const usesBus = s => s.ride ?? !!s.bus;
+// What happened last counts. A "home" or pick-up recorded before the child boarded or came to class says nothing about now.
+export function latest(r = {}) {
+  const o = { ...r }, bus = Math.max(o.am || 0, o.arr || 0);
+  if (o.in === 'out' && o.inAt && bus > o.inAt) delete o.in; if (o.in !== 'in') delete o.inAt;
+  const t = Math.max(bus, o.inAt || 0); for (const k of ['left', 'pick', 'pm', 'drop', 'home']) if (o[k] && (o[k].at || o[k]) < t) delete o[k];
+  return o;
+}
 // g: w not out yet, a on the bus, s at school, b going home, h home, n not coming, x needs follow-up
-export function status(s, r = {}, b) {
+export function status(s, raw, b) {
+  const r = latest(raw);
   const o = (k, step, g, en, sw, tone = '') => ({ k, step, g, text: L(en, sw), tone }), n = bn(b);
   if (r.lost) return o('lost', 3, 'x', 'Not accounted for. Follow up now', 'Hajulikani alipo. Fuatilia sasa', 'bad');
   if (r.home) return o('home', 5, 'h', `Home, confirmed ${hm(r.home)}`, `Yupo nyumbani, imethibitishwa ${hm(r.home)}`, 'ok');
@@ -69,7 +87,7 @@ export function status(s, r = {}, b) {
   if (r.arr) return o('gate', 2, 's', `Arrived at school ${hm(r.arr)}. Not yet in class`, `Amefika shuleni ${hm(r.arr)}. Bado hajaingia darasani`);
   if (r.am) return o('am', 1, 'a', `On ${n} to school, since ${hm(r.am)}`, `Yupo ${n} kwenda shule tangu ${hm(r.am)}`, 'ok');
   if (r.noam) return o('noam', 0, 'x', `Did not board ${n} this morning`, `Hakupanda ${n} asubuhi`, 'bad');
-  return s.bus ? o('wait', 0, 'w', `Waiting for ${n}`, `Anasubiri ${n}`) : o('wait', 0, 'w', 'Not yet at school', 'Bado hajafika shuleni');
+  return s.bus ? o('wait', 0, 'w', `Waiting for ${n || 'the bus'}`, `Anasubiri ${n || 'basi'}`) : o('wait', 0, 'w', 'Not yet at school', 'Bado hajafika shuleni');
 }
 
 // ---------- notifications: written on each phone from the day's records, in that person's language ----------
@@ -109,14 +127,14 @@ const BUS = {
   fin: (b, e) => [`${b.name} finished the trip home. The bus was checked and is empty.`, `${b.name} limemaliza safari ya kurudi. Limekaguliwa na halina mtoto.`],
 };
 // Has the parent still to answer? Once answered, the question no longer rings or shows a button.
-const waiting = (d, k) => k === 'ask' ? !!d.ask : k === 'drop' || k === 'left' ? !d.home : !(d.abs || d.late || d.in === 'in' || d.found || d.home);
+const waiting = (raw, k, d = latest(raw)) => k === 'ask' ? !!d.ask : k === 'drop' || k === 'left' ? !d.home : !(d.abs || d.late || d.in === 'in' || d.found || d.home);
 // c: the role being used. D: what this phone has loaded for it. Newest first.
 export function feed(c, D, pid) {
   const out = [], sid = c.sid, add = (id, at, en, sw, o = {}) => out.push({ id: sid + id, sid, at, text: L(en, sw), ...o });
   const who = c.k === 'par' ? 'p' : c.k === 'cls' ? 't' : c.k === 'bus' ? 'b' : '';
   if (who) for (const d of Object.values(D.days)) for (const e of d.ev || []) { const v = EV[e.k]; if (!v || !v[0].includes(who) || e.by === pid) continue; const [en, sw] = v[1](d.name, e.x || '', e.n || ''); add(d.id + e.k + e.at, e.at, en, sw, { act: !!v[2] && who === 'p' && waiting(d, e.k), stu: d.stu, type: 'routine' }); }
   const mine = b => c.k === 'par' ? c.live && Object.values(D.students).some(s => s.bus === b.id && !s.off) : c.k === 'lead' && c.a.perms.includes('trips');
-  for (const b of Object.values(D.buses)) if (mine(b) && b.day?.date === ymd()) for (const e of b.ev || []) { if (e.by === pid || (c.k === 'par' && ['arr', 'fin', 'dep'].includes(e.k)) || !BUS[e.k] || ymd(new Date(e.at)) !== ymd()) continue; const [en, sw] = BUS[e.k](b, e); add(b.id + e.k + e.at, e.at, en, sw, { type: 'routine' }); }
+  for (const b of Object.values(D.buses)) if (mine(b) && b.day?.date === ymd()) for (const e of b.ev || []) { if (e.by === pid || (c.k === 'par' && ['arr', 'fin', 'dep'].includes(e.k)) || !BUS[e.k] || ymd(e.at) !== ymd()) continue; const [en, sw] = BUS[e.k](b, e); add(b.id + e.k + e.at, e.at, en, sw, { type: 'routine' }); }
   if (c.k === 'lead' && c.a.perms.includes('trips')) for (const k of Object.values(D.classes)) if (k.reg?.date === ymd()) add(k.id + 'reg' + k.reg.at, k.reg.at, `${k.name}: ${k.reg.in} of ${k.reg.n} children are in class.`, `${k.name}: watoto ${k.reg.in} kati ya ${k.reg.n} wapo darasani.`, { type: 'routine' });
   for (const a of Object.values(D.alerts)) {
     const [en, sw] = (ALERT[a.k] || ALERT.where)(a.x || '');
@@ -127,4 +145,4 @@ export function feed(c, D, pid) {
   return out.sort((x, y) => y.at - x.at);
 }
 export const PUSH = { on: true, routine: true, msg: true, quiet: false };
-export const rings = n => { const p = { ...PUSH, ...pref.get('push', {}) }; if (n.alert || n.act || n.type === 'alert') return 'loud'; if (!p[n.type]) return ''; const h = new Date().getHours(); return p.quiet && (h >= 21 || h < 5) ? 'quiet' : 'loud'; };
+export const rings = n => { const p = { ...PUSH, ...pref.get('push', {}) }; if (n.alert || n.act || n.type === 'alert') return 'loud'; if (!p[n.type]) return ''; const h = +hm(now()).slice(0, 2); return p.quiet && (h >= 21 || h < 5) ? 'quiet' : 'loud'; };

@@ -5,7 +5,7 @@ import { L, lang, pref, esc, uniq, first, hm, ymd, parse, plus, endOf, dayName, 
 import * as P from './platform.js';
 import * as M from './map.js';
 const $ = q => document.querySelector(q), v = id => ($('#' + id)?.value || '').trim(), chk = id => !!$('#' + id)?.checked;
-let D = C.empty(), role = null, key = '', off = () => {}, tab = '', cur = null, sel = null, one = null, offOne = () => {}, tt, wantSetup = false, busyNow = false, work = pref.get('work', {}), pickBus = false, day = ymd(), gpsKey = '', gpsOff = () => {};
+let D = C.empty(), role = null, key = '', off = () => {}, tab = '', cur = null, sel = null, one = null, offOne = () => {}, tt, wantSetup = false, work = pref.get('work', {}), pickBus = false, day = ymd(), gpsKey = '', gpsOff = () => {};
 const val = o => Object.values(o), byName = a => a.sort((x, y) => x.name.localeCompare(y.name));
 
 /* ---------- the role in use ---------- */
@@ -296,7 +296,7 @@ const A = {
 };
 function toast(m) { clearTimeout(tt); const t = $('#toast'); t.textContent = m; t.className = 'on'; tt = setTimeout(() => t.className = '', 5500); }
 const errText = e => { const c = e?.code || ''; return c === 'offline' || /network|unavailable/.test(c) ? L('This needs the internet. Check the connection and try again.', 'Hii inahitaji intaneti. Kagua mtandao kisha ujaribu tena.') : /credential|password|user-not|email/.test(c) ? L('The phone number, email or password is not correct.', 'Namba ya simu, barua pepe au nywila si sahihi.') : /too-many/.test(c) ? L('Too many tries. Wait a few minutes.', 'Umejaribu mara nyingi. Subiri dakika chache.') : c === 'already' ? L('This person is already your assistant.', 'Mtu huyu tayari ni msaidizi wako.') : /permission/.test(c) ? L('The server did not allow this. Your access may have changed.', 'Seva haikuruhusu. Huenda ruhusa zako zimebadilika.') : L('That did not work. Please try again.', 'Haikufanikiwa. Tafadhali jaribu tena.') + (c ? ` (${c})` : ''); };
-const guard = async (fn, el) => { if (busyNow) return true; const p = fn(); if (!(p instanceof Promise)) return p; busyNow = true; document.body.classList.add('busy'); if (el) el.disabled = true; try { return await p; } catch (e) { console.warn(e); const m = errText(e); if ($('#err')) fail(m); else toast(m); return true; } finally { busyNow = false; document.body.classList.remove('busy'); if (el?.isConnected) el.disabled = false; } };
+const guard = async (fn, el) => { const p = fn(); if (!(p instanceof Promise)) return p; document.body.classList.add('busy'); if (el) el.disabled = true; try { return await p; } catch (e) { console.warn(e); const m = errText(e); if ($('#err')) fail(m); else toast(m); return true; } finally { document.body.classList.remove('busy'); if (el?.isConnected) el.disabled = false; } };
 
 /* ---------- drawing ---------- */
 const cover = h => `<div id="wel"><img src="logo.svg" alt=""><h1>Uchumika Salama</h1><p>${L('Know where every child is, from home to school and back.', 'Jua kila mtoto alipo, kutoka nyumbani hadi shuleni na kurudi.')}</p></div><div class="gate">${h}</div>`;

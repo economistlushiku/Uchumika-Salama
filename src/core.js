@@ -108,11 +108,13 @@ const BUS = {
   dep: (b, e) => [`${b.name} left school with ${e.x} children.`, `${b.name} limeondoka shuleni na watoto ${e.x}.`],
   fin: (b, e) => [`${b.name} finished the trip home. The bus was checked and is empty.`, `${b.name} limemaliza safari ya kurudi. Limekaguliwa na halina mtoto.`],
 };
+// Has the parent still to answer? Once answered, the question no longer rings or shows a button.
+const waiting = (d, k) => k === 'ask' ? !!d.ask : k === 'drop' || k === 'left' ? !d.home : !(d.abs || d.late || d.in === 'in' || d.found || d.home);
 // c: the role being used. D: what this phone has loaded for it. Newest first.
 export function feed(c, D, pid) {
   const out = [], sid = c.sid, add = (id, at, en, sw, o = {}) => out.push({ id: sid + id, sid, at, text: L(en, sw), ...o });
   const who = c.k === 'par' ? 'p' : c.k === 'cls' ? 't' : c.k === 'bus' ? 'b' : '';
-  if (who) for (const d of Object.values(D.days)) for (const e of d.ev || []) { const v = EV[e.k]; if (!v || !v[0].includes(who) || e.by === pid) continue; const [en, sw] = v[1](d.name, e.x || '', e.n || ''); add(d.id + e.k + e.at, e.at, en, sw, { act: !!v[2] && who === 'p', stu: d.stu, type: 'routine' }); }
+  if (who) for (const d of Object.values(D.days)) for (const e of d.ev || []) { const v = EV[e.k]; if (!v || !v[0].includes(who) || e.by === pid) continue; const [en, sw] = v[1](d.name, e.x || '', e.n || ''); add(d.id + e.k + e.at, e.at, en, sw, { act: !!v[2] && who === 'p' && waiting(d, e.k), stu: d.stu, type: 'routine' }); }
   const mine = b => c.k === 'par' ? c.live && Object.values(D.students).some(s => s.bus === b.id && !s.off) : c.k === 'lead' && c.a.perms.includes('trips');
   for (const b of Object.values(D.buses)) if (mine(b) && b.day?.date === ymd()) for (const e of b.ev || []) { if (e.by === pid || (c.k === 'par' && ['arr', 'fin', 'dep'].includes(e.k)) || !BUS[e.k] || ymd(new Date(e.at)) !== ymd()) continue; const [en, sw] = BUS[e.k](b, e); add(b.id + e.k + e.at, e.at, en, sw, { type: 'routine' }); }
   if (c.k === 'lead' && c.a.perms.includes('trips')) for (const k of Object.values(D.classes)) if (k.reg?.date === ymd()) add(k.id + 'reg' + k.reg.at, k.reg.at, `${k.name}: ${k.reg.in} of ${k.reg.n} children are in class.`, `${k.name}: watoto ${k.reg.in} kati ya ${k.reg.n} wapo darasani.`, { type: 'routine' });

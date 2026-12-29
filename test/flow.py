@@ -52,7 +52,7 @@ try:
         m.locator('.kid', has_text='Ben Moshi').locator('.ask button', has_text='Staying home').click(); m.select_option('#ab', ''); go(m); wait(m, 'Not coming today', 'absence sent')
         # class: Asha was on the bus but is not in class
         A(t, 'register'); wait(m, 'not in class', 'missing child raises an alert to the parent'); wait(h, 'child', 'head sees follow-up', '#nav') if False else nav(h, 'Today'); wait(h, 'Alerts today', 'head sees the alert'); h.screenshot(path='shots/head.png', full_page=True)
-        row(t, 'Asha Moshi').locator('button.tk').click(); wait(m, 'In class since', 'alert closes when the child is in class'); ok('attendance counted', '1 of 3' in T(t)); t.screenshot(path='shots/teacher.png', full_page=True)
+        row(t, 'Asha Moshi').locator('button.tk').click(); wait(m, 'In class since', 'alert closes when the child is in class'); row(t, 'Dan Walker').locator('button.tk').click(); wait(t, '2 of 3', 'attendance counted'); t.screenshot(path='shots/teacher.png', full_page=True)
         # going home
         b.click('[data-a="start|pm"]'); b.wait_for_selector('[data-a="open|depart"]'); A(b, 'open|depart'); wait(b, '1 not on the bus', 'departure check finds the missing child', '#sheet'); b.click('#sheet [data-a=close]'); row(b, 'Asha Moshi').locator('button.tk').click(); b.wait_for_timeout(400); A(b, 'open|depart'); wait(b, 'Everyone is on board', 'everyone on board', '#sheet'); go(b)
         A(b, 'finish'); b.wait_for_timeout(400); ok('cannot finish with a child on board', 'Still on board' in b.inner_text('#toast')); row(b, 'Asha Moshi').locator('button.tk').click()
@@ -69,7 +69,7 @@ try:
         nav(a, 'Assistants'); A(a, 'open|assistant'); a.fill('#nm', 'Joy Helper'); a.fill('#ph', '0711000009'); go(a); jc = codes(a)[0]; _, j = join('assistant', '0711000009', jc, 'joypass12'); j.click('.roles button:has-text("Tumaini")'); j.click('.roles button:has-text("Standard 1")'); A(j, 'open|student'); j.fill('#kn', 'Eli New'); j.fill('#g1', 'Mama Eli'); j.fill('#t1', '0711000010'); go(j); codes(j); wait(j, 'Eli New', 'assistant registers a student'); wait(a, 'registered a student', 'administrator sees the assistant’s work'); a.screenshot(path='shots/assist.png', full_page=True)
         a.locator('[data-c=assist]').click(); wait(j, 'assistant access is off', 'assistant is stopped at once')
         # controls
-        nav(a, 'Schools'); a.locator('[data-a^="pick|"]').last.click(); a.wait_for_selector('#ft_parentMap'); a.uncheck('#ft_parentMap'); m.wait_for_function("!document.querySelector('#nav').innerText.includes('Map')"); ok('parents lose the map', True)
+        nav(a, 'Schools'); a.wait_for_selector('#ft_parentMap'); a.uncheck('#ft_parentMap'); m.wait_for_function("!document.querySelector('#nav').innerText.includes('Map')"); ok('parents lose the map', True)
         a.locator('li', has_text='Mama Moshi').locator('input').uncheck(); nav(m, 'Children'); wait(m, 'Live updates are turned off', 'one parent is cut off')
         a.locator('li', has_text='Baba Walker').locator('[data-a^=resetpw]').click(); a.locator('li', has_text='Baba Walker').locator('[data-a^=resetpw]').click(); nc = codes(a)[0]; _, d = person('father'); signin(d, '0711000005', dc); d.wait_for_function("document.querySelector('#err').innerText"); ok('old password stops working', 'not correct' in d.inner_text('#err')); signin(d, '0711000005', nc); d.wait_for_selector('#setform'); ok('new password works', True)
         A(a, 'pause'); wait(a, 'Stops tonight', 'stopping waits until children are home'); A(a, 'pause')

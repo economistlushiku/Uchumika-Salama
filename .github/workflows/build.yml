@@ -57,7 +57,7 @@ jobs:
         with: { api-level: 34, target: google_apis, arch: x86_64, script: bash test/android.sh }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android, path: "UchumikaSalama.a*" }
+        with: { name: android, path: "*.[ap][pan][kbg]" }
   release:
     name: Release
     needs: [firebase, android]

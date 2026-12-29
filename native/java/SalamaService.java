@@ -190,7 +190,7 @@ public class SalamaService extends Service implements LocationListener {
 
         /** Nobody is signed in: nothing to listen for. */
         @JavascriptInterface
-        public void idle() { ui.post(() -> { prefs(SalamaService.this).edit().putBoolean("on", false).putBoolean("trip", false).apply(); stopSelf(); }); }
+        public void idle() { Log.i(TAG, "Nobody is signed in"); if (!prefs(SalamaService.this).getBoolean("hold", false)) ui.post(() -> { prefs(SalamaService.this).edit().putBoolean("on", false).putBoolean("trip", false).apply(); stopSelf(); }); }
     }
 
     @Override

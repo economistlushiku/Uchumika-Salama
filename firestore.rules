@@ -3,7 +3,6 @@ rules_version = '2';
 // People are known by a hidden person id (pid). logins/{uid} says which person a sign-in belongs to.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function db() { return /databases/$(database)/documents; }
     function me() { return get(/databases/$(database)/documents/logins/$(request.auth.uid)).data.pid; }
     function nd() { return request.resource.data; }
     function od() { return resource.data; }
@@ -81,7 +80,8 @@ service cloud.firestore {
       allow write: if admin();
 
       match /access/{p} {
-        allow read: if admin() || (known() && me() == p) || office(s) || enrol(s);
+        allow get: if admin() || (known() && me() == p) || office(s) || enrol(s);
+        allow list: if admin() || office(s) || asst(s, ['head']);
         allow create: if admin()
           || (mgr(s) && nd().live == true)
           || (asst(s, ['head']) && nd().live == true && !('manage' in nd().perms))
@@ -133,7 +133,6 @@ service cloud.firestore {
       }
       // Parents' phone numbers: staff in charge of the child only, never other parents.
       match /contacts/{k} {
-        function kid() { return get(/databases/$(database)/documents/schools/$(s)/students/$(k)).data; }
         allow read: if admin() || office(s) || teaches(s, od().cls) || rides(s, od().bus) || (anyAsst(s) && od().by == me());
         allow create, update: if admin() || mgr(s) || (teaches(s, nd().cls) && sch(s).ft.control == true && (resource == null || od().cls == nd().cls))
           || (anyAsst(s) && nd().by == me() && (resource == null || od().by == me()))

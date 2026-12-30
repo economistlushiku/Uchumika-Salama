@@ -22,7 +22,7 @@ Main administrator › registers schools and assistants. School leaders › clas
 
 8. Open the app, type the administrator email and a strong new password, press **Sign in**, then **Create the main administrator account**. Open the link in the email.
 9. **Register school**, and send the starting password to the owner or head teacher.
-10. They add classes, buses by plate number, and routes. Class teachers add students.
+10. They add classes, buses by plate number, and routes. Class teachers add students and say who comes by school bus. The matron, patron or driver then chooses the children of their own route, and sets each child's home on the map when they are there.
 
 ## Good to know
 
@@ -30,6 +30,9 @@ Main administrator › registers schools and assistants. School leaders › clas
 - **Without internet** a signed-in phone keeps ticking children and sends the ticks later. Alerts to other people go out only when that phone is back online. Adding people and new passwords need a connection.
 - **When the app is closed**, Android keeps a small permanent "on" message and notifies. Phones that stop background apps (Tecno, Infinix, itel, Xiaomi, Oppo, Vivo) need *Notification settings › Open battery settings* and Auto-start. *Force stop* ends it until the app is opened again. iPhones cannot be notified while closed.
 - **On Windows** (10 or 11, with Edge or Chrome) the tray icon near the clock has Open and Quit. After closing the window it keeps notifying until Quit. The Windows files are not signed by a paid certificate, so SmartScreen may warn the first time.
+- **Time**: every phone uses East Africa Time, corrected from the server, so a phone with a wrong date still records on the right day.
+- **When `firestore.rules` changes**, publish it in Firebase first (Part A, step 3). The build stops until that is done; `rules/v2` in the rules is the version it looks for.
+- **Homes on the map** are visible to the child's bus staff, class teacher and the school office only.
 - **Location** is read only on the matron's or driver's phone, only during a trip, and deleted when the trip ends.
 - **Free plan limits**: 50,000 reads and 20,000 writes a day for all schools together. Watch **Usage** in Firebase and move to the paid plan before it fills up: when it is full, the app stops working until the next day.
 - **Backups**: the free plan has none. The paid Blaze plan adds daily backups; switch it on before several schools depend on the app.

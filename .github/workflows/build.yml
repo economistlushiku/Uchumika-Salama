@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 25 }
       - run: npm install && npm install --no-save firebase-tools @firebase/rules-unit-testing && pip install playwright
+      - run: node test/status.mjs
       - name: Security rules
         run: npx firebase emulators:exec --only firestore --project demo-salama "node test/rules.mjs"
       - run: npm run build

@@ -21,6 +21,7 @@ service cloud.firestore {
     function office(s) { return member(s) && acc(s).perms.hasAny(['manage', 'register', 'alerts', 'trips', 'notify']); }
     function mgr(s) { return perm(s, 'manage') && sch(s).ft.control == true; }
     function teaches(s, c) { return member(s) && c in acc(s).cls; }
+    function busStaff(s) { return member(s) && acc(s).bus.size() > 0; }
     function rides(s, b) { return member(s) && b in acc(s).bus; }
     function parentIn(s, list) { return member(s) && acc(s).par == true && me() in list; }
     function sees(s, k) { return sch(s).ft[k] == true && acc(s).live == true; }
@@ -31,6 +32,9 @@ service cloud.firestore {
     function asst(s, kinds) { return working() && (get(aPath()).data.schools.size() == 0 || s in get(aPath()).data.schools) && get(aPath()).data.can.hasAny(kinds) && sch(s).gone == false; }
     function anyAsst(s) { return asst(s, ['head', 'class', 'bus']); }
     function enrol(s) { return mgr(s) || (member(s) && sch(s).ft.control == true && acc(s).cls.size() > 0) || anyAsst(s); }
+
+    // Lets the build see that this version of the rules is published. No document is ever stored here.
+    match /rules/{v} { allow get: if v == 'v2'; }
 
     // ---------- accounts ----------
     function person(p) { return get(/databases/$(database)/documents/people/$(p)).data; }
@@ -123,20 +127,27 @@ service cloud.firestore {
         allow delete: if rides(s, b) || admin();
       }
       match /students/{k} {
-        allow read: if admin() || office(s) || anyAsst(s) || teaches(s, od().cls) || rides(s, od().bus) || parentIn(s, od().par);
+        allow read: if admin() || office(s) || anyAsst(s) || teaches(s, od().cls) || rides(s, od().bus) || parentIn(s, od().par)
+          || (busStaff(s) && od().ride == true && od().bus == null); // waiting for a route
         allow create: if admin() || mgr(s) || (teaches(s, nd().cls) && sch(s).ft.control == true) || (anyAsst(s) && nd().by == me());
         allow update: if admin() || mgr(s)
           || (teaches(s, od().cls) && nd().cls == od().cls && sch(s).ft.control == true)
           || (anyAsst(s) && od().by == me() && nd().by == me())
-          || (asst(s, ['bus', 'head']) && od().bus == null && nd().diff(od()).affectedKeys().hasOnly(['bus', 'stop']));
+          || (asst(s, ['bus', 'head']) && od().bus == null && nd().diff(od()).affectedKeys().hasOnly(['bus', 'stop']))
+          // bus staff take a waiting child onto their own route, change the stop, or let the child go again
+          || (busStaff(s) && nd().diff(od()).affectedKeys().hasOnly(['bus', 'stop', 'ride']) && nd().get('ride', true) == true
+            && ((od().bus == null && od().get('ride', false) == true && nd().bus in acc(s).bus) || (od().bus in acc(s).bus && (nd().bus == null || nd().bus == od().bus))));
         allow delete: if admin();
       }
-      // Parents' phone numbers: staff in charge of the child only, never other parents.
+      // Parents' phone numbers and the child's home on the map: staff in charge of the child only, never other parents.
       match /contacts/{k} {
         allow read: if admin() || office(s) || teaches(s, od().cls) || rides(s, od().bus) || (anyAsst(s) && od().by == me());
         allow create, update: if admin() || mgr(s) || (teaches(s, nd().cls) && sch(s).ft.control == true && (resource == null || od().cls == nd().cls))
           || (anyAsst(s) && nd().by == me() && (resource == null || od().by == me()))
-          || (resource != null && asst(s, ['bus', 'head']) && nd().diff(od()).affectedKeys().hasOnly(['bus']));
+          || (resource != null && asst(s, ['bus', 'head']) && nd().diff(od()).affectedKeys().hasOnly(['bus']))
+          || (resource != null && busStaff(s) && nd().diff(od()).affectedKeys().hasOnly(['bus']) && (od().bus in acc(s).bus || nd().bus in acc(s).bus) && (nd().bus == null || nd().bus in acc(s).bus)
+            && getAfter(/databases/$(database)/documents/schools/$(s)/students/$(k)).data.bus == nd().bus)
+          || (resource != null && rides(s, od().bus) && nd().diff(od()).affectedKeys().hasOnly(['place']) && nd().place.lat is number && nd().place.lng is number);
         allow delete: if admin() || mgr(s);
       }
 
@@ -147,11 +158,13 @@ service cloud.firestore {
         function fits() { return nd().cid == kid().cls && nd().bus == kid().bus && nd().par == kid().par; }
         function good() { return id == nd().date + '_' + nd().stu && nd().by == me() && ((resource != null && same()) || fits()); }
         function base() { return ['date', 'mo', 'stu', 'name', 'cid', 'bus', 'par', 'by', 'ev', 'lost', 'found', 'ask']; }
+        // the bus may take back "not coming" or "late" when the child boards after all, but never say it
+        function undone(k) { return !(k in nd()) || (resource != null && k in od() && nd()[k] == od()[k]); }
         function keys() { return resource == null ? nd().keys().toSet() : nd().diff(od()).affectedKeys(); }
         allow read: if office(s) || admin() || teaches(s, od().cid) || rides(s, od().bus) || (parentIn(s, od().par) && sees(s, 'parentStatus'));
         allow create, update: if good() && (
           (teaches(s, nd().cid) && keys().hasOnly(base().concat(['in', 'inAt', 'late', 'left'])))
-          || (rides(s, nd().bus) && keys().hasOnly(base().concat(['am', 'arr', 'noam', 'pm', 'drop'])))
+          || (rides(s, nd().bus) && keys().hasOnly(base().concat(['am', 'arr', 'noam', 'pm', 'drop', 'abs', 'late'])) && undone('abs') && undone('late'))
           || (perm(s, 'alerts') && keys().hasOnly(base()))
           || (parentIn(s, nd().par) && keys().hasOnly(base().concat(['home', 'pick', 'late', 'abs']))));
         allow delete: if admin();
